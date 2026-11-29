@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SAMURAI MOTORS — ប៊ូតុងថ្មី «ផ្អាកមួយភ្លែត»（現場アプリ いったん中断ボタン）</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+Khmer:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ============================================================
+   SAMURAI MOTORS — 現場アプリ「いったん中断」ボタンの説明（2026-11-29・A4 1枚）
+   現場スタッフ（Run Kosal さん・新人）向け : クメール語メイン + 日本語（小さく）
+   クメール語は Panha 校閲済み（2026-11-29・44/50・Run Kosal さんの native check 待ち）
+   « » の中はアプリの表示と一字一句同じ（field/index.html T_KM）
+   画面の写真は見本のデータ（実在のお客さんではない）・体裁は field-app-update-2026-11 と同じ
+   編集はこのファイル → python build.py で単一ファイル版
+   ============================================================ */
+:root{
+  --ink:#15181d; --ink2:#3c4250; --sub:#79808d;
+  --red:#d81e5b; --green:#1e7a46; --amber:#8a5a00; --amberbg:#fdf3df;
+  --gold:#b8924f; --goldbg:#f7f0e2; --card:#f6f5f2; --line:#dcdad4;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Noto Sans Khmer','Noto Sans JP',sans-serif;background:#d9d7d2;color:var(--ink);line-height:1.7;-webkit-font-smoothing:antialiased}
+.jp{font-family:'Noto Sans JP',sans-serif;color:var(--sub);font-size:.74em;letter-spacing:.02em;line-height:1.55;display:block}
+@page{size:A4;margin:0}
+.sheet{width:210mm;height:297mm;margin:14px auto;background:#fff;box-shadow:0 10px 30px -16px rgba(0,0,0,.5);position:relative;overflow:hidden}
+.body{padding:4mm 10mm 0}
+.foot{position:absolute;bottom:4mm;left:10mm;right:10mm;display:flex;justify-content:space-between;font-family:'Jost',sans-serif;font-size:9.5px;color:#a3a9b1;letter-spacing:.18em;text-transform:uppercase}
+@media print{ body{background:#fff} .sheet{margin:0;box-shadow:none} }
+
+.band{background:#000;color:#fff;display:flex;align-items:center;gap:12px;padding:8px 10mm;border-bottom:3px solid var(--gold)}
+.band img{height:46px;width:auto;display:block;border-radius:4px}
+.band .t{flex:1}
+.band .t .km{font-size:22px;font-weight:800;line-height:1.45}
+.band .t .jp{color:#9aa3b2;font-size:12px}
+.band .doc{text-align:right;font-family:'Jost',sans-serif;line-height:1.25;border-left:1px solid #2a2e36;padding-left:12px}
+.band .doc .no{font-size:22px;font-weight:600;color:var(--gold);letter-spacing:.06em}
+.band .doc .meta{font-size:9.5px;color:#8c95a3;letter-spacing:.14em}
+
+.lead{margin-top:4mm;border-radius:10px;padding:8px 14px;display:flex;gap:12px;align-items:center;color:#fff;background:linear-gradient(135deg,#1c2028,#0d0f13);border-left:6px solid var(--gold)}
+.lead .mk{font-size:30px;line-height:1}
+.lead .km{font-size:15px;font-weight:700;line-height:1.7}
+.lead .jp{color:#c3c9d3;font-size:11px}
+
+.steps{margin-top:4mm;display:grid;grid-template-columns:repeat(3,1fr);gap:4mm}
+.step{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:3mm;display:flex;flex-direction:column}
+.step h2{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:800;line-height:1.4}
+.step h2 .n{flex:none;width:30px;height:30px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-family:'Jost',sans-serif;font-size:16px}
+.step.s2 h2 .n{background:var(--green)} .step.s3 h2 .n{background:var(--gold)}
+.step h2 .jp{display:inline;font-size:11px;font-weight:500}
+.shot{position:relative;margin:2.5mm 0;border-radius:10px;overflow:hidden;border:1.5px solid #c9ccd2;background:#f1f3f6}
+.shot img{display:block;width:100%;aspect-ratio:465/700;object-fit:cover;object-position:top}
+.hl{position:absolute;left:4%;right:4%;border:3.5px solid var(--red);border-radius:12px;box-shadow:0 0 0 3px rgba(255,255,255,.85)}
+.step p.km{font-size:13px;font-weight:600;line-height:1.75}
+.step p .jp{margin-top:2px;font-size:10.5px}
+
+.notes{margin-top:4mm;border:2px solid var(--amber);background:var(--amberbg);border-radius:12px;padding:3mm 4mm}
+.notes h3{font-size:15px;font-weight:800;color:var(--amber)}
+.notes h3 .jp{display:inline;font-size:11px;color:var(--amber);opacity:.8;font-weight:500}
+.notes ul{list-style:none;margin-top:1.5mm;display:grid;gap:1.6mm}
+.notes li{display:flex;gap:8px;font-size:12.6px;font-weight:600;line-height:1.7}
+.notes li .ic{flex:none;width:22px;text-align:center}
+.notes li .jp{font-size:10.5px;font-weight:500}
+.ask{margin-top:3mm;text-align:center;font-size:14px;font-weight:700}
+.ask .jp{display:inline;font-size:11px}
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="band">
+    <img src="./assets/logo_emblem_sm.jpg" alt="SAMURAI MOTORS">
+    <div class="t">
+      <div class="km">ប៊ូតុងថ្មី «ផ្អាកមួយភ្លែត»</div>
+      <span class="jp">新しいボタン「いったん中断」— 現場アプリ</span>
+    </div>
+    <div class="doc"><div class="no">NEW</div><div class="meta">2026-11-29</div></div>
+  </div>
+
+  <div class="body">
+    <div class="lead">
+      <div class="mk">⏸</div>
+      <div>
+        <div class="km">ប្រើពេលត្រូវឈប់ធ្វើការនៅពាក់កណ្តាលការងារ (ភ្លៀង ភ្ញៀវត្រូវប្រើឡាន ឈប់សម្រាក ឬផ្លាស់ទីទៅកន្លែងផ្សេង)។</div>
+        <span class="jp">作業の途中で手を止める時に使います（雨、お客さんが車を使う、休けい、移動など）。</span>
+      </div>
+    </div>
+
+    <div class="steps">
+      <div class="step s1">
+        <h2><span class="n">1</span><span>ការផ្អាក <span class="jp">止める</span></span></h2>
+        <div class="shot"><img src="./assets/s1_work.jpg" alt=""><div class="hl" style="top:30.5%;height:11.5%"></div></div>
+        <p class="km">នៅលើអេក្រង់ពេលកំពុងធ្វើការ ចុច «ផ្អាកមួយភ្លែត»។ រយៈពេលធ្វើការនឹងឈប់រាប់ ហើយកម្មវិធីចាប់ផ្តើមរាប់រយៈពេលផ្អាក។
+          <span class="jp">作業中の画面で「いったん中断」を押します。作業時間が止まり、中断した時間を数えます。</span></p>
+      </div>
+      <div class="step s2">
+        <h2><span class="n">2</span><span>ការត្រឡប់ទៅធ្វើវិញ <span class="jp">戻る</span></span></h2>
+        <div class="shot"><img src="./assets/s2_paused.jpg" alt=""><div class="hl" style="top:41.5%;height:12%"></div></div>
+        <p class="km">ពេលចង់ត្រឡប់ទៅធ្វើការវិញ ចុច «បន្តការងារ»។ រយៈពេលធ្វើការនឹងរត់បន្តពីសេវាដែលអ្នកបានផ្អាកនោះ។
+          <span class="jp">作業に戻る時は「作業を再開」を押します。止めたサービスの続きから時間が動きます。</span></p>
+      </div>
+      <div class="step s3">
+        <h2><span class="n">3</span><span>ការបញ្ចប់ <span class="jp">終わる</span></span></h2>
+        <div class="shot"><img src="./assets/s3_close.jpg" alt=""><div class="hl" style="top:49%;height:9%"></div></div>
+        <p class="km">អាចចុច «រួចរាល់» ទាំងកំពុងផ្អាកបាន គ្មានបញ្ហាទេ។ រយៈពេលផ្អាកមិនរាប់បញ្ចូលក្នុងរយៈពេលធ្វើការទេ។
+          <span class="jp">中断したまま「完了」を押しても大丈夫です。中断した時間は作業時間に入りません（完了の画面に「中断した時間」が出ます）。</span></p>
+      </div>
+    </div>
+
+    <div class="notes">
+      <h3>⚠ ចំណុចដែលត្រូវប្រុងប្រយ័ត្ន <span class="jp">気をつけること</span></h3>
+      <ul>
+        <li><span class="ic">🚫</span><span>ពេលកំពុងផ្អាក មិនអាចចុចប៊ូតុង WASH, BODY ជាដើមបានទេ។ សូមចុច «បន្តការងារ» ជាមុនសិន។
+          <span class="jp">中断中は WASH・BODY などのボタンは押せません。先に「作業を再開」を押してください。</span></span></li>
+        <li><span class="ic">📱</span><span>បិទកម្មវិធីក៏មិនអីដែរ។ ពេលបើកឡើងវិញ អេក្រង់នឹងបង្ហាញការងារដែលកំពុងផ្អាកនោះដដែល។
+          <span class="jp">アプリを閉じても大丈夫です。開き直すと、中断中の作業がそのまま出ます。</span></span></li>
+        <li><span class="ic">🗑</span><span>នេះមិនដូច «បោះបង់ការងារនេះ» ទេ។ «បោះបង់ការងារនេះ» ប្រើតែពេលចុចខុស ឬពេលធ្វើតេស្តប៉ុណ្ណោះ។
+          <span class="jp">「この作業を取り消す」とは違います。取り消しは、押し間違い・テストの時だけ使います。</span></span></li>
+        <li><span class="ic">🔄</span><span>បើមិនឃើញប៊ូតុង សូមបើកកម្មវិធីឡើងវិញ ពេលមិនមានការងារកំពុងធ្វើ (នៅខាងក្រោមបំផុតនៃអេក្រង់ ត្រូវមានកំណែ field-20261129-165745 ឬថ្មីជាងនេះ)។
+          <span class="jp">ボタンが出ない時は、作業をしていない時にアプリを開き直してください（画面の一番下の版が field-20261129-165745 以降）。</span></span></li>
+      </ul>
+    </div>
+    <div class="ask">បើមិនដឹង សូមទាក់ទង Daisuke។ <span class="jp">わからない時は Daisuke に連絡してください。</span></div>
+  </div>
+  <div class="foot"><span>Samurai Motors · Field App</span><span>1 / 1</span></div>
+</div>
+</body>
+</html>
