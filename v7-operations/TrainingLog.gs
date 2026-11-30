@@ -1,0 +1,294 @@
+/**
+ * TrainingLog.gs — 教育アプリ（五木田さん作の SAMURAI NYUMON・DOJO）の記録の受け口と、自分専用のリンク（2026-11-30）
+ *
+ * Daisuke「作り始めて」（五木田さんの確認事項への返事のあと・2026-11-30）
+ *
+ * 【流れ】
+ *   教育アプリ → POST（Content-Type は text/plain・CORS の事前確認を出さないため）
+ *     送り先 = この Web アプリの URL に ?action=training_log を付けたもの（本文の action でもよい）
+ *     本文   = { s: 番号, k: 鍵, v: 版, lang: 言語, events: [{ s, ref, type, at, ...}] }
+ *   → 番号と鍵が合えば、記録のシート（別のスプレッドシート・見られるのは鈴木・五木田・飯泉の3人）の「記録」タブに1件1行
+ *
+ * 【本人の見分け】
+ *   アプリの番号（?s=1 ロン・2 ナビン・3 ティヌン …）と、番号ごとの鍵（?k=）。
+ *   鍵 = HMAC-SHA256(秘密, 'training-link-v1:' + 番号) の先頭 24 文字
+ *   秘密は Script Property「TRAINING_LINK_SECRET」（無ければ初回に自動で作る・コードとシートには書かない）。
+ *   FIELD の鍵とは別（片方を作り直しても、もう片方は止まらない）。全員の鍵を作り直す＝この Property を消す
+ *   番号とスタッフの対応＝記録のシートの「人」タブ。「有効」を FALSE にすると、その番号の記録を受けない
+ *
+ * 【リンクを本人へ送る】
+ *   「アプリと鍵」タブで、その人の NYUMON の行の「鍵・リンク・ログインを出した日」に「送る」→ trainingLinkSendMarked を実行
+ *   アプリの公開先は Script Property「TRAINING_APP_URL」（まだ公開していなければ送らない）。鍵は実行ログに出さない
+ *
+ * 【ほかの機能を巻き込まない】
+ *   鍵の合わない送信はロックを取らずに返す。1回に受ける記録は 200 件まで、1つの番号で1日 3000 件まで（記録のシートで数える）。
+ *   同じ記録の送り直しは記録ID（番号・種類・対象・時刻から作る）で1回だけにする（記録のシートの下 3200 行と照らす）。時刻 at の無い記録は受けない
+ *   鍵は番号だけで決まり期限なし。漏れたら全員分を作り直す（TRAINING_LINK_SECRET を消す → 新しいリンクを送り直す）。1人だけ止める＝「人」タブの有効を FALSE（5分以内に効く）
+ */
+
+const TRAINING_LOG_SS_ID_ = '12Eml7qHYX-Geksc42-zvcrZPfT03JbDfbJog6MP_SP0';   // SAMURAI 教育アプリの記録（Motors の Drive 01_管理シート）
+const TRAINING_LOG_SS_PROP_ = 'TRAINING_LOG_SS_ID';                           // 置き換えたいときだけ Property に入れる
+const TRAINING_REC_SHEET_ = '記録';
+const TRAINING_REC_HEADERS_ = ['受信日時', '番号', 'スタッフID', '種類', '対象', '起きた日時', '版', '言語', '記録ID'];
+const TRAINING_PEOPLE_SHEET_ = '人';
+const TRAINING_SECRET_PROP_ = 'TRAINING_LINK_SECRET';
+const TRAINING_APP_URL_PROP_ = 'TRAINING_APP_URL';
+const TRAINING_MAX_BATCH_ = 200;
+const TRAINING_MAX_PER_DAY_ = 3000;
+const TRAINING_DUP_TTL_ = 6 * 3600;   // CacheService の上限（6時間）。前ふるいだけに使う
+const TRAINING_PEOPLE_TTL_ = 300;
+
+function trainingSs_() {
+  const id = PropertiesService.getScriptProperties().getProperty(TRAINING_LOG_SS_PROP_) || TRAINING_LOG_SS_ID_;
+  return SpreadsheetApp.openById(id);
+}
+
+function trainingSecret_() {
+  const props = PropertiesService.getScriptProperties();
+  let s = props.getProperty(TRAINING_SECRET_PROP_);
+  if (s) return s;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    s = props.getProperty(TRAINING_SECRET_PROP_);
+    if (!s) {
+      s = Utilities.getUuid() + Utilities.getUuid();
+      props.setProperty(TRAINING_SECRET_PROP_, s);
+    }
+    return s;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function trainingKey_(no) {
+  const sig = Utilities.computeHmacSha256Signature('training-link-v1:' + String(no), trainingSecret_());
+  return sig.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('').slice(0, 24);
+}
+
+function trainingKeyOk_(no, key) {
+  if (!key || !/^[0-9a-f]{24}$/.test(String(key))) return false;
+  if (!PropertiesService.getScriptProperties().getProperty(TRAINING_SECRET_PROP_)) return false;   // まだ一度も鍵を出していない
+  return trainingKey_(no) === String(key);
+}
+
+/** 「人」タブ → { 番号: { staffId, name, active } }（5分キャッシュ） */
+function trainingPeople_() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('trn_people');
+  if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  const out = {};
+  const sheet = trainingSs_().getSheetByName(TRAINING_PEOPLE_SHEET_);
+  if (sheet) {
+    const vals = sheet.getDataRange().getValues();
+    const head = (vals[0] || []).map(function (h) { return String(h).trim(); });
+    const cNo = head.indexOf('番号'), cId = head.indexOf('スタッフID'), cName = head.indexOf('名前'), cOn = head.indexOf('有効');
+    for (let r = 1; r < vals.length; r++) {
+      const no = String(vals[r][cNo] == null ? '' : vals[r][cNo]).trim();
+      if (!/^\d{1,3}$/.test(no)) continue;
+      const on = cOn < 0 ? true : (vals[r][cOn] === true || String(vals[r][cOn]).trim().toUpperCase() === 'TRUE');
+      out[no] = { staffId: cId < 0 ? '' : String(vals[r][cId]).trim(), name: cName < 0 ? '' : String(vals[r][cName]).trim(), active: on };
+    }
+  }
+  try { cache.put('trn_people', JSON.stringify(out), TRAINING_PEOPLE_TTL_); } catch (e) {}
+  return out;
+}
+
+/** 記録の中の文字を、シートで式として動かない短い文字にする（文字と数だけ受ける） */
+function trainingText_(v, max) {
+  if (typeof v !== 'string' && typeof v !== 'number') return '';
+  let s = String(v).replace(/[\u0000-\u001f\u007f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, ' ').trim().slice(0, max);
+  if (/^[=+\-@]/.test(s)) s = "'" + s;
+  return s;
+}
+
+function trainingRecId_(no, ev) {
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
+    ['training-rec-v1', no, ev.type, ev.ref, ev.at].join('|'), Utilities.Charset.UTF_8);
+  return bytes.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('').substring(0, 20);
+}
+
+/** 記録のタブ（無ければ作る・ロックの中で呼ぶ） */
+function trainingRecSheet_(ss) {
+  let sheet = ss.getSheetByName(TRAINING_REC_SHEET_);
+  if (!sheet) sheet = ss.insertSheet(TRAINING_REC_SHEET_);
+  if (sheet.getLastRow() < 1) {
+    sheet.getRange(1, 1, 1, TRAINING_REC_HEADERS_.length).setValues([TRAINING_REC_HEADERS_]);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+/**
+ * 記録を受ける
+ *   - 鍵が合わない・番号がない送信はロックを取らずに返す
+ *   - 送り直しの重複と1日の上限は、ロックの中で記録の下のほうを読んで決める（キャッシュは前ふるいだけ）
+ * @return {{ok:boolean, n?:number, dup?:number, skipped?:number, error?:string}}
+ */
+function trainingLog_(body) {
+  try {
+    body = body || {};
+    const no = String(typeof body.s === 'number' || typeof body.s === 'string' ? body.s : '').trim();
+    if (!/^[1-9]\d{0,2}$/.test(no)) return { ok: false, error: 'INVALID_STAFF' };
+    if (typeof body.k !== 'string' || !trainingKeyOk_(no, body.k)) return { ok: false, error: 'BAD_KEY' };
+    const who = trainingPeople_()[no];
+    if (!who || !who.active) return { ok: false, error: 'NOT_ACTIVE' };
+    const events = Array.isArray(body.events) ? body.events : [];
+    if (!events.length) return { ok: true, n: 0 };
+    if (events.length > TRAINING_MAX_BATCH_) return { ok: false, error: 'TOO_MANY' };
+
+    const v = trainingText_(body.v, 20), lang = trainingText_(body.lang, 10);
+    const received = Utilities.formatDate(new Date(), OPS_TZ, 'yyyy-MM-dd HH:mm:ss');
+    const today = received.substring(0, 10);
+    const cand = [], seen = {};
+    let skipped = 0, dup = 0;
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i];
+      if (!e || typeof e !== 'object' || Array.isArray(e)) { skipped++; continue; }
+      if (e.s != null && String(e.s).trim() !== no) { skipped++; continue; }    // ほかの人の番号の記録は受けない
+      const ev = { type: trainingText_(e.type, 20), ref: trainingText_(e.ref, 120), at: trainingText_(e.at, 40) };
+      if (!/^[a-z_]{2,20}$/.test(ev.type) || !ev.at) { skipped++; continue; }
+      const id = trainingRecId_(no, ev);
+      if (seen[id]) { dup++; continue; }
+      seen[id] = true;
+      cand.push([received, no, who.staffId, ev.type, ev.ref, ev.at, trainingText_(e.v, 20) || v, trainingText_(e.lang, 10) || lang, id]);
+    }
+    // キャッシュで前ふるい（ロックの外・一括）
+    const cache = CacheService.getScriptCache();
+    let hits = {};
+    try { hits = cand.length ? cache.getAll(cand.map(function (r) { return 'trn_r_' + r[8]; })) || {} : {}; } catch (e) {}
+    let rows = cand.filter(function (r) { return !hits['trn_r_' + r[8]]; });
+    dup += cand.length - rows.length;
+    if (!rows.length) return { ok: true, n: 0, dup: dup, skipped: skipped };
+
+    const ss = trainingSs_();
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) return { ok: false, error: 'BUSY' };
+    try {
+      const sheet = trainingRecSheet_(ss);
+      const last = sheet.getLastRow();
+      // ② 重複と1日の上限：記録の下のほうだけ読む（受信日時・番号・記録ID）
+      const look = TRAINING_MAX_PER_DAY_ + TRAINING_MAX_BATCH_;
+      const from = Math.max(2, last - look + 1);
+      const n = last - from + 1;
+      const have = {};
+      let todayCount = 0;
+      if (n > 0) {
+        const ab = sheet.getRange(from, 1, n, 2).getValues();
+        const ids = sheet.getRange(from, 9, n, 1).getValues();
+        for (let i = 0; i < n; i++) {
+          have[String(ids[i][0])] = true;
+          if (String(ab[i][1]) === no && String(ab[i][0]).substring(0, 10) === today) todayCount++;
+        }
+      }
+      const fresh = rows.filter(function (r) { return !have[r[8]]; });
+      dup += rows.length - fresh.length;
+      rows = fresh;
+      if (!rows.length) return { ok: true, n: 0, dup: dup, skipped: skipped };
+      if (todayCount + rows.length > TRAINING_MAX_PER_DAY_) return { ok: false, error: 'RATE_LIMIT' };
+      // ③ 行が足りなければ足してから書く（新しいスプレッドシートは 1000 行）
+      const need = last + rows.length;
+      const max = sheet.getMaxRows();
+      if (max < need) sheet.insertRowsAfter(max, need - max + 1000);
+      const rng = sheet.getRange(last + 1, 1, rows.length, TRAINING_REC_HEADERS_.length);
+      rng.setNumberFormat('@');     // 日付・番号を勝手に変換させない
+      rng.setValues(rows);
+    } finally {
+      lock.releaseLock();
+    }
+    try {
+      const put = {};
+      rows.forEach(function (r) { put['trn_r_' + r[8]] = '1'; });
+      cache.putAll(put, TRAINING_DUP_TTL_);
+    } catch (e) {}
+    return { ok: true, n: rows.length, dup: dup, skipped: skipped };
+  } catch (err) {
+    Logger.log('❌ training_log: ' + String(err).substring(0, 200));
+    return { ok: false, error: 'SERVER' };
+  }
+}
+
+// ── 自分専用のリンクを、勤務Bot から本人の Telegram へ送る（FieldLink.gs の fieldLinkSendMarked と同じ形） ──
+// クメール語は FIELD の送信文（11/19 の A3 で Panha 校閲済み）の文をそのまま使う（言いかえない）
+const TRAINING_LINK_APP_PREFIX_ = 'NYUMON';
+const TRAINING_LINK_SENT_BY_ = '勤務Bot（本人の Telegram へ）';
+
+function trainingLinkMessage_(url, no, staff) {
+  const link = url + (url.indexOf('?') < 0 ? '?' : '&') + 's=' + encodeURIComponent(no) + '&k=' + trainingKey_(no);
+  return '📚 SAMURAI NYUMON — ' + (staff.nameEn || staff.nameJp) + '\n' + link + '\n\n' +
+    'យើងចុចតំណដែលមកក្នុង Telegram ឱ្យជាប់ រួចជ្រើស “Open in Safari”\n' +
+    'យើងចុចប៊ូតុងចែករំលែកខាងក្រោម (ការ៉េ មានព្រួញឡើងលើ)\n' +
+    'យើងចុច “Add to Home Screen” រួចចុច “Add” ខាងលើស្ដាំ\n' +
+    'តំណ ID ពាក្យសម្ងាត់ខ្លួន យើងមិនប្រាប់ មិនឱ្យអ្នកដទៃខ្ចី\n\n' +
+    '（教育アプリ NYUMON。リンクを長押し →「Safari で開く」→ 共有 →「ホーム画面に追加」。このリンクは人に教えない）';
+}
+
+function trainingLinkSendMarked() {
+  const url = String(PropertiesService.getScriptProperties().getProperty(TRAINING_APP_URL_PROP_) || '').trim();
+  if (!/^https:\/\/[^\s#]+$/.test(url)) throw new Error('❌ 教育アプリの公開先（Script Property「TRAINING_APP_URL」）がまだありません');
+  const sheet = getSheet(FIELD_LINK_SHEET_);
+  const values = sheet.getDataRange().getValues();
+  if (!values.length) throw new Error('❌ 「アプリと鍵」が空です');
+  clearStaffMasterCache();
+  const head = values[0].map(function (h) { return String(h).trim(); });
+  const cId = head.indexOf('スタッフID'), cApp = head.indexOf('アプリ'),
+        cDay = head.indexOf('鍵・リンク・ログインを出した日'), cBy = head.indexOf('出した人'), cUpd = head.indexOf('最終更新');
+  if (cId < 0 || cApp < 0 || cDay < 0 || cBy < 0) throw new Error('❌ 「アプリと鍵」の見出しが見つかりません');
+  // スタッフID → 教育アプリの番号（「人」タブ）
+  const people = trainingPeople_(), noOf = {};
+  Object.keys(people).forEach(function (no) { if (people[no].active && people[no].staffId) noOf[people[no].staffId] = no; });
+  const today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
+  const done = {};
+  let sent = 0, skipped = 0;
+  for (let r = 1; r < values.length; r++) {
+    const row = values[r];
+    if (String(row[cDay]).trim() !== FIELD_LINK_SEND_MARK_) continue;
+    if (String(row[cApp]).trim().toUpperCase().indexOf(TRAINING_LINK_APP_PREFIX_) !== 0) continue;
+    const staffId = String(row[cId]).trim();
+    if (done[staffId]) continue;
+    const s = findStaffById(staffId), no = noOf[staffId];
+    if (!s || !/^\d+$/.test(String(s.chatId)) || !no) {
+      Logger.log('— ' + staffId + '：送れません（名簿で有効でない・Chat ID が無い・「人」タブに番号が無い）');
+      skipped++;
+      continue;
+    }
+    const res = sendMessage(BOT_TYPE.INTERNAL, s.chatId, trainingLinkMessage_(url, no, s), { link_preview_options: { is_disabled: true } });
+    if (!res || !res.ok) {
+      Logger.log('⚠️ ' + staffId + '：送信に失敗（本人が勤務Bot に START していない・ブロックしている等）');
+      skipped++;
+      continue;
+    }
+    done[staffId] = true;
+    try {
+      sheet.getRange(r + 1, cDay + 1).setValue(today);
+      sheet.getRange(r + 1, cBy + 1).setValue(TRAINING_LINK_SENT_BY_);
+      if (cUpd >= 0) sheet.getRange(r + 1, cUpd + 1).setValue(today);
+    } catch (e) {
+      Logger.log('⚠️ ' + staffId + '：送信はできたが、シートへの書き戻しに失敗（「送る」を手で消してください）' + e);
+    }
+    Logger.log('✅ ' + staffId + '：教育アプリのリンクを本人の Telegram へ送りました');   // リンクはログに出さない
+    sent++;
+  }
+  Logger.log('📚 trainingLinkSendMarked: 送った=' + sent + ' 送れなかった=' + skipped);
+  return { sent: sent, skipped: skipped };
+}
+
+/** 本番の受け口を、鍵を表に出さずに1回試す（GAS エディタから実行・テストの行は消す） */
+function trainingLogSelfTest() {
+  const ppl = trainingPeople_(), no = Object.keys(ppl).filter(function (k) { return ppl[k].active; })[0];
+  if (!no) throw new Error('❌ 「人」タブに有効な番号がありません');
+  const marker = 'selftest-' + Utilities.getUuid().slice(0, 8);
+  const res = trainingLog_({ s: no, k: trainingKey_(no), v: 'selftest', events: [{ s: no, type: 'view', ref: marker, at: new Date().toISOString() }] });
+  const bad = trainingLog_({ s: no, k: '000000000000000000000000', events: [{ s: no, type: 'view', ref: marker, at: 'x' }] });
+  // テストの行を消す
+  const sheet = trainingSs_().getSheetByName(TRAINING_REC_SHEET_);
+  let removed = 0;
+  if (sheet) {
+    const vals = sheet.getDataRange().getValues();
+    for (let r = vals.length - 1; r >= 1; r--) {
+      if (String(vals[r][4]) === marker) { sheet.deleteRow(r + 1); removed++; }
+    }
+  }
+  Logger.log('🧪 training_log selftest: 正しい鍵=' + JSON.stringify(res) + ' ／ 違う鍵=' + JSON.stringify(bad) + ' ／ 消したテスト行=' + removed);
+  return { good: res, bad: bad, removed: removed };
+}

@@ -79,7 +79,7 @@ function doPost(e) {
     return jsonOut({ ok: false, error: 'INVALID_JSON', raw: String(err) });
   }
 
-  const action = body.action || '';
+  const action = body.action || (e.parameter && e.parameter.action) || '';   // 2026-11-30: 教育アプリは ?action=training_log で送る
 
   // なりすまし対策 Phase 1: 署名検証の結果を記録するだけ（ブロックしない。TelegramAuth.gs）
   let initDataRaw = '';
@@ -469,6 +469,9 @@ function doPost(e) {
 
       // ── おそうじアプリの写真（OsoujiRelay.gs・2026-11-21）──
       // ログインなしの公開ページから届く。認めたスマホ（「おそうじ端末」タブで名前を書いた行）の分だけ通す
+      case 'training_log':
+        return jsonOut(trainingLog_(body));
+
       case 'osouji_photo':
         return jsonOut(osoujiPhoto_(body));
 

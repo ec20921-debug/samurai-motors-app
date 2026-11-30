@@ -1,0 +1,199 @@
+/**
+ * v7-operations: 教育アプリ（NYUMON・DOJO）の記録の受け口と自分専用のリンク（TrainingLog.gs・2026-11-30）
+ *
+ * 実行: node --test "tests/*.test.js"
+ *
+ *   - 番号と鍵が合えば「記録」タブに1件1行（名前は入れない・スタッフIDは「人」タブから）
+ *   - 鍵が違う・番号が無い・「有効」が FALSE の人は受けない（鍵が違う時はロックを取らない）
+ *   - 同じ記録の送り直しは1回だけ・ほかの人の番号の記録は混ぜない・式になる文字は無害化
+ *   - 1回 200 件まで・1日 3000 件まで
+ *   - リンクは「アプリと鍵」の NYUMON の行に「送る」と書いた人にだけ、公開先があるときだけ送る。鍵はログに出さない
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const crypto = require('node:crypto');
+
+const OPS = path.join(__dirname, '..', 'v7-operations');
+const SECRET = 'test-training-secret';
+const keyOf = (no) => crypto.createHmac('sha256', SECRET).update('training-link-v1:' + no).digest('hex').slice(0, 24);
+
+class FakeSheet {
+  constructor(rows, maxRows) { this.rows = rows ? rows.map((r) => r.slice()) : []; this.max = maxRows || 1000; }
+  getDataRange() { return { getValues: () => this.rows.map((r) => r.slice()) }; }
+  getLastRow() { return this.rows.length; }
+  getMaxRows() { return this.max; }
+  insertRowsAfter(after, n) { this.max += n; }
+  setFrozenRows() {}
+  deleteRow(r) { this.rows.splice(r - 1, 1); }
+  getRange(r, c, nr, nc) {
+    nr = nr || 1; nc = nc || 1;
+    const self = this;
+    return {
+      setValues: (vals) => {
+        if (r - 1 + vals.length > self.max) throw new Error('範囲がシートの行数を超えています');
+        vals.forEach((v, i) => { self.rows[r - 1 + i] = self.rows[r - 1 + i] || []; v.forEach((x, j) => { self.rows[r - 1 + i][c - 1 + j] = x; }); });
+      },
+      setValue: (v) => { self.rows[r - 1][c - 1] = v; },
+      getValues: () => self.rows.slice(r - 1, r - 1 + nr).map((row) => Array.from({ length: nc }, (_, j) => (row[c - 1 + j] === undefined ? '' : row[c - 1 + j]))),
+      setNumberFormat: () => ({})
+    };
+  }
+}
+
+function makeCtx(opts) {
+  opts = opts || {};
+  const people = new FakeSheet([['番号', 'スタッフID', '名前', '有効', 'メモ'], ['1', 'STAFF-001', 'ロン', 'TRUE', ''], ['2', 'STAFF-006', 'ナビン', true, ''], ['3', 'STAFF-008', 'ティヌン', 'FALSE', '']]);
+  const sheets = { '人': people };
+  if (opts.recRows) sheets['記録'] = new FakeSheet(opts.recRows, opts.recMax);
+  const ss = { getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = new FakeSheet()) };
+  const props = Object.assign({ TRAINING_LINK_SECRET: SECRET }, opts.props || {});
+  const cacheStore = {}, logs = [], sent = [], locks = { n: 0 };
+  const keysHead = ['スタッフID', '名前', 'アプリ', '状態', '入れた端末', '鍵・リンク・ログインを出した日', '出した人', '止めた日', 'メモ', '最終更新'];
+  const keys = new FakeSheet([keysHead].concat(opts.keyRows || []));
+  const staff = [{ staffId: 'STAFF-006', chatId: '9155389742', nameJp: 'ナビン', nameEn: 'Navin' }, { staffId: 'STAFF-001', chatId: '8616516118', nameJp: 'ロン', nameEn: 'Ron' }];
+  const ctx = {
+    console, OPS_TZ: 'Asia/Phnom_Penh', BOT_TYPE: { INTERNAL: 'internal' },
+    Logger: { log: (s) => logs.push(String(s)) },
+    Utilities: {
+      formatDate: () => '2026-11-30 10:00:00',
+      getUuid: () => 'uuid-uuid-uuid',
+      computeHmacSha256Signature: (v, k) => Array.from(crypto.createHmac('sha256', k).update(v).digest()).map((b) => (b > 127 ? b - 256 : b)),
+      DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
+      computeDigest: (a, t) => Array.from(crypto.createHash('sha256').update(t, 'utf8').digest()).map((b) => (b > 127 ? b - 256 : b))
+    },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; } }) },
+    CacheService: { getScriptCache: () => ({ get: (k) => (k in cacheStore ? cacheStore[k] : null), getAll: (ks) => { const o = {}; ks.forEach((k) => { if (k in cacheStore) o[k] = cacheStore[k]; }); return o; }, put: (k, v) => { cacheStore[k] = v; }, putAll: (o) => Object.assign(cacheStore, o) }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => { locks.n++; return !opts.busy; }, waitLock: () => {}, releaseLock: () => {} }) },
+    SpreadsheetApp: { openById: () => ss },
+    getSheet: (n) => { assert.equal(n, 'アプリと鍵'); return keys; },
+    FIELD_LINK_SHEET_: 'アプリと鍵', FIELD_LINK_SEND_MARK_: '送る',
+    clearStaffMasterCache: () => {},
+    findStaffById: (id) => staff.find((s) => s.staffId === id) || null,
+    sendMessage: (bot, chatId, text, o) => { sent.push({ bot, chatId, text, o }); return { ok: true }; }
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(OPS, 'TrainingLog.gs'), 'utf8'), ctx, { filename: 'TrainingLog.gs' });
+  return { ctx, sheets, logs, sent, locks, keys, props, cacheStore };
+}
+const plain = (o) => JSON.parse(JSON.stringify(o));
+const ev = (s, type, ref, at) => ({ s, type, ref, at: at || '2026-11-30T03:00:00.000Z' });
+
+test('番号と鍵が合えば「記録」タブに1件1行（名前は入れない）', () => {
+  const { ctx, sheets } = makeCtx();
+  const r = plain(ctx.trainingLog_({ s: '2', k: keyOf('2'), v: '0.25', lang: 'km', events: [ev('2', 'view', 'W1'), ev('2', 'correct', 'BASIC-3'), ev('2', 'unclear', 'assist')] }));
+  assert.deepEqual(r, { ok: true, n: 3, dup: 0, skipped: 0 });
+  const rows = sheets['記録'].rows;
+  assert.deepEqual(rows[0], ['受信日時', '番号', 'スタッフID', '種類', '対象', '起きた日時', '版', '言語', '記録ID']);
+  assert.equal(rows.length, 4);
+  assert.deepEqual(rows[1].slice(1, 8), ['2', 'STAFF-006', 'view', 'W1', '2026-11-30T03:00:00.000Z', '0.25', 'km']);
+  assert.ok(!rows.flat().includes('ナビン'), '名前は記録に入れない');
+});
+
+test('鍵が違う・番号が無い・有効が FALSE は受けない（鍵が違う時はロックを取らない）', () => {
+  const { ctx, sheets, locks } = makeCtx();
+  assert.equal(ctx.trainingLog_({ s: '2', k: keyOf('1'), events: [ev('2', 'view', 'x')] }).error, 'BAD_KEY');
+  assert.equal(ctx.trainingLog_({ s: '2', k: 'abc', events: [ev('2', 'view', 'x')] }).error, 'BAD_KEY');
+  assert.equal(ctx.trainingLog_({ s: '9', k: keyOf('9'), events: [ev('9', 'view', 'x')] }).error, 'NOT_ACTIVE');
+  assert.equal(ctx.trainingLog_({ s: '3', k: keyOf('3'), events: [ev('3', 'view', 'x')] }).error, 'NOT_ACTIVE');
+  assert.equal(ctx.trainingLog_({ s: 'abc', k: keyOf('2'), events: [] }).error, 'INVALID_STAFF');
+  assert.equal(locks.n, 0);
+  assert.equal(sheets['記録'], undefined);
+});
+
+test('秘密がまだ無いときは、どの鍵も通さない', () => {
+  const { ctx } = makeCtx({ props: { TRAINING_LINK_SECRET: null } });
+  assert.equal(ctx.trainingLog_({ s: '2', k: keyOf('2'), events: [ev('2', 'view', 'x')] }).error, 'BAD_KEY');
+});
+
+test('送り直しは1回だけ・ほかの人の番号の記録は混ぜない・おかしな種類は捨てる・式は無害化', () => {
+  const { ctx, sheets } = makeCtx();
+  const batch = [ev('2', 'view', 'W1'), ev('2', 'view', 'W1'), ev('1', 'view', 'W2'), ev('2', 'DROP TABLE', 'x'), ev('2', 'view', '=HYPERLINK("x")')];
+  assert.deepEqual(plain(ctx.trainingLog_({ s: '2', k: keyOf('2'), events: batch })), { ok: true, n: 2, dup: 1, skipped: 2 });
+  assert.deepEqual(plain(ctx.trainingLog_({ s: '2', k: keyOf('2'), events: [ev('2', 'view', 'W1')] })), { ok: true, n: 0, dup: 1, skipped: 0 });
+  const refs = sheets['記録'].rows.slice(1).map((r) => r[4]);
+  assert.deepEqual(refs, ['W1', "'=HYPERLINK(\"x\")"]);
+});
+
+test('1回 200 件まで・1日 3000 件まで・ロックが取れなければ BUSY', () => {
+  const { ctx } = makeCtx();
+  const many = Array.from({ length: 201 }, (_, i) => ev('2', 'view', 'p' + i));
+  assert.equal(ctx.trainingLog_({ s: '2', k: keyOf('2'), events: many }).error, 'TOO_MANY');
+  let last;
+  for (let b = 0; b < 16; b++) {
+    last = ctx.trainingLog_({ s: '2', k: keyOf('2'), events: Array.from({ length: 200 }, (_, i) => ev('2', 'view', 'b' + b + '-' + i)) });
+  }
+  assert.equal(last.error, 'RATE_LIMIT');   // 15回×200＝3000 件までは入り、16回目で止まる
+  const busy = makeCtx({ busy: true });
+  assert.equal(busy.ctx.trainingLog_({ s: '2', k: keyOf('2'), events: [ev('2', 'view', 'x')] }).error, 'BUSY');
+});
+
+test('リンクは NYUMON の行に「送る」の人だけ・公開先が無ければ送らない・鍵はログに出さない', () => {
+  const rows = [['STAFF-006', 'ナビン', 'NYUMON（教育アプリ）', '未', '', '送る', '', '', '', ''],
+                ['STAFF-006', 'ナビン', 'FIELD（現場アプリ）', '未', '', '送る', '', '', '', ''],
+                ['STAFF-001', 'ロン', 'NYUMON（教育アプリ）', '未', '', '', '', '', '', '']];
+  const none = makeCtx({ keyRows: rows });
+  assert.throws(() => none.ctx.trainingLinkSendMarked(), /TRAINING_APP_URL/);
+  const { ctx, sent, keys, logs } = makeCtx({ keyRows: rows, props: { TRAINING_APP_URL: 'https://example.github.io/samurai-nyumon/' } });
+  assert.deepEqual(plain(ctx.trainingLinkSendMarked()), { sent: 1, skipped: 0 });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chatId, '9155389742');
+  assert.match(sent[0].text, new RegExp('samurai-nyumon/\\?s=2&k=' + keyOf('2') + '\\n'));
+  assert.equal(sent[0].o.link_preview_options.is_disabled, true);
+  assert.notEqual(keys.rows[1][5], '送る', '送れた行は「送る」が日付に変わる');
+  assert.equal(keys.rows[1][6], '勤務Bot（本人の Telegram へ）');
+  assert.equal(keys.rows[2][5], '送る', 'FIELD の行はさわらない');
+  assert.ok(!logs.some((l) => l.includes(keyOf('2'))), 'ログに鍵を出さない');
+  assert.equal(ctx.trainingLinkSendMarked().sent, 0, '2回目は送らない');
+});
+
+test('シートの行が足りなければ足してから書く（新しいシートは 1000 行）', () => {
+  const head = ['受信日時', '番号', 'スタッフID', '種類', '対象', '起きた日時', '版', '言語', '記録ID'];
+  const full = [head].concat(Array.from({ length: 999 }, (_, i) => ['2026-11-29 10:00:00', '2', 'STAFF-006', 'view', 'old' + i, 'x', '', '', 'id' + i]));
+  const { ctx, sheets } = makeCtx({ recRows: full, recMax: 1000 });
+  const r = ctx.trainingLog_({ s: '2', k: keyOf('2'), events: [ev('2', 'view', 'a'), ev('2', 'view', 'b')] });
+  assert.equal(r.ok, true);
+  assert.equal(r.n, 2);
+  assert.equal(sheets['記録'].rows.length, 1002);
+});
+
+test('キャッシュが消えても、送り直しはシートと照らして1回だけ', () => {
+  const { ctx, sheets, cacheStore } = makeCtx();
+  ctx.trainingLog_({ s: '2', k: keyOf('2'), events: [ev('2', 'view', 'W1')] });
+  Object.keys(cacheStore).forEach((k) => delete cacheStore[k]);
+  const again = plain(ctx.trainingLog_({ s: '2', k: keyOf('2'), events: [ev('2', 'view', 'W1')] }));
+  assert.equal(again.n, 0);
+  assert.equal(again.dup, 1);
+  assert.equal(sheets['記録'].rows.length, 2);
+});
+
+test('1日の上限はシートの今日の行で数える（キャッシュが消えても効く）', () => {
+  const head = ['受信日時', '番号', 'スタッフID', '種類', '対象', '起きた日時', '版', '言語', '記録ID'];
+  const rows = [head].concat(Array.from({ length: 2999 }, (_, i) => ['2026-11-30 09:00:00', '2', 'STAFF-006', 'view', 't' + i, 'x', '', '', 'tid' + i]));
+  const { ctx } = makeCtx({ recRows: rows, recMax: 5000 });
+  assert.equal(ctx.trainingLog_({ s: '2', k: keyOf('2'), events: [ev('2', 'view', 'a'), ev('2', 'view', 'b')] }).error, 'RATE_LIMIT');
+  assert.equal(ctx.trainingLog_({ s: '2', k: keyOf('2'), events: [ev('2', 'view', 'c')] }).n, 1);
+  assert.equal(ctx.trainingLog_({ s: '1', k: keyOf('1'), events: [ev('1', 'view', 'd')] }).n, 1, 'ほかの人の数には入らない');
+});
+
+test('おかしな形の記録・鍵は受けない（時刻なし・文字でない・配列の鍵・制御文字）', () => {
+  const { ctx, sheets } = makeCtx();
+  const r = plain(ctx.trainingLog_({ s: '2', k: keyOf('2'), events: [null, 'x', [1], { s: '2', type: 'view', ref: 'noat' }, { s: '2', type: 'view', ref: { a: 1 }, at: 't1' }, ev('2', 'view', 'ok‮x y')] }));
+  assert.equal(r.n, 2);
+  assert.equal(r.skipped, 4);
+  const refs = sheets['記録'].rows.slice(1).map((x) => x[4]);
+  assert.deepEqual(refs, ['', 'ok x y']);
+  assert.equal(ctx.trainingLog_({ s: '2', k: [keyOf('2')], events: [ev('2', 'view', 'z')] }).error, 'BAD_KEY');
+  assert.equal(ctx.trainingLog_({ s: '01', k: keyOf('01'), events: [ev('01', 'view', 'z')] }).error, 'INVALID_STAFF');
+  assert.equal(ctx.trainingLog_({ s: 2, k: keyOf('2'), events: [ev('2', 'view', 'num')] }).n, 1, '番号は数でもよい');
+});
+
+test('公開先の URL に空白や # があれば送らない', () => {
+  const rows = [['STAFF-006', 'ナビン', 'NYUMON（教育アプリ）', '未', '', '送る', '', '', '', '']];
+  const bad = makeCtx({ keyRows: rows, props: { TRAINING_APP_URL: 'https://example.github.io/x/#top' } });
+  assert.throws(() => bad.ctx.trainingLinkSendMarked(), /TRAINING_APP_URL/);
+  const http = makeCtx({ keyRows: rows, props: { TRAINING_APP_URL: 'http://example.github.io/x/' } });
+  assert.throws(() => http.ctx.trainingLinkSendMarked(), /TRAINING_APP_URL/);
+});
