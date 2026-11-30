@@ -471,6 +471,9 @@ function doPost(e) {
       // ログインなしの公開ページから届く。認めたスマホ（「おそうじ端末」タブで名前を書いた行）の分だけ通す
       case 'training_log':
         return jsonOut(trainingLog_(body));
+      // 教育アプリの本体（TrainingLog.gs・2026-11-30）：鍵が合った人にだけ、非公開の Drive のファイルを返す
+      case 'training_app':
+        return jsonOut(trainingApp_(body));
 
       case 'osouji_photo':
         return jsonOut(osoujiPhoto_(body));

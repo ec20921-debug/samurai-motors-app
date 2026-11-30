@@ -69,7 +69,10 @@ function trainingKey_(no) {
 function trainingKeyOk_(no, key) {
   if (!key || !/^[0-9a-f]{24}$/.test(String(key))) return false;
   if (!PropertiesService.getScriptProperties().getProperty(TRAINING_SECRET_PROP_)) return false;   // まだ一度も鍵を出していない
-  return trainingKey_(no) === String(key);
+  const a = trainingKey_(no), b = String(key);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i % b.length);   // 途中でやめない（時間差を出さない）
+  return diff === 0;
 }
 
 /** 「人」タブ → { 番号: { staffId, name, active } }（5分キャッシュ） */
@@ -291,4 +294,98 @@ function trainingLogSelfTest() {
   }
   Logger.log('🧪 training_log selftest: 正しい鍵=' + JSON.stringify(res) + ' ／ 違う鍵=' + JSON.stringify(bad) + ' ／ 消したテスト行=' + removed);
   return { good: res, bad: bad, removed: removed };
+}
+
+// ── アプリ本体を、鍵が合った人にだけ返す（2026-11-30 夜・Daisuke「この案で進める」）──
+// 公開の場所には中身の無い「入口」だけを置く。入口が番号と鍵をここへ送り、合えば非公開の Drive のファイル（五木田さんの1ファイルのまま）を返す。
+// 版を出し直す＝同じファイルの中身を入れ替える（ファイルの ID は変えない）。SAMURAI MAGIC などの手順は、鍵の合わない人には1文字も返さない。
+const TRAINING_APP_FILE_ID_ = '19v_q2llDU8b9f5SxwltTxO_eBVSchkhJ';   // Motors の Drive「09_教育アプリの版（非公開・受け口が読む）」NYUMON_current.html
+const TRAINING_APP_FILE_PROP_ = 'TRAINING_APP_FILE_ID';              // 置き換えたいときだけ Property に入れる
+const TRAINING_APP_VER_TTL_ = 60;          // 版の印を覚える秒数（入れ替えは1分以内に効く）
+const TRAINING_APP_MAX_PER_HOUR_ = 40;     // 1つの番号が1時間に丸ごと受け取れる回数（ふつうは版が変わった時の1回だけ）
+const TRAINING_APP_MIN_CHARS_ = 1000;
+
+/** 今のファイルの版の印（更新時刻と大きさ）。60秒だけ覚える */
+function trainingAppVer_(file) {
+  return String(file.getLastUpdated().getTime()) + '-' + String(file.getSize());
+}
+
+/** ファイルが「リンクを知っている人ならだれでも」などの開いた共有になっていないか（開いていたら配らない＝鍵の意味が無くなるため） */
+function trainingAppPrivate_(file) {
+  return String(file.getSharingAccess()) === String(DriveApp.Access.PRIVATE);
+}
+
+function trainingApp_(body) {
+  try {
+    body = body || {};
+    const no = String(typeof body.s === 'number' || typeof body.s === 'string' ? body.s : '').trim();
+    if (!/^[1-9]\d{0,2}$/.test(no)) return { ok: false, error: 'INVALID_STAFF' };
+    if (typeof body.k !== 'string' || !trainingKeyOk_(no, body.k)) return { ok: false, error: 'BAD_KEY' };
+    const who = trainingPeople_()[no];
+    if (!who || !who.active) return { ok: false, error: 'NOT_ACTIVE' };
+
+    const cache = CacheService.getScriptCache();
+    const id = String(PropertiesService.getScriptProperties().getProperty(TRAINING_APP_FILE_PROP_) || TRAINING_APP_FILE_ID_).trim();
+    let file = null, v = cache.get('trn_app_v');
+    if (!v) {
+      file = DriveApp.getFileById(id);
+      if (!trainingAppPrivate_(file)) {
+        Logger.log('❌ training_app: アプリのファイルの共有が「制限付き」ではありません。配るのを止めています');
+        return { ok: false, error: 'NOT_READY' };
+      }
+      v = trainingAppVer_(file);
+      try { cache.put('trn_app_v', v, TRAINING_APP_VER_TTL_); } catch (e) {}
+    }
+    if (typeof body.have === 'string' && body.have === v) return { ok: true, same: true, v: v };
+
+    // 丸ごと返す回数をしぼる（鍵を持つ人が何度も取りに来ても、ほかの機能を止めない）
+    const hk = 'trn_app_n_' + no + '_' + Utilities.formatDate(new Date(), OPS_TZ, 'yyyyMMddHH');
+    const n = parseInt(cache.get(hk) || '0', 10) || 0;
+    if (n >= TRAINING_APP_MAX_PER_HOUR_) return { ok: false, error: 'RATE_LIMIT' };
+    try { cache.put(hk, String(n + 1), 3900); } catch (e) {}
+
+    if (!file) {
+      file = DriveApp.getFileById(id);
+      if (!trainingAppPrivate_(file)) return { ok: false, error: 'NOT_READY' };
+    }
+    const v1 = trainingAppVer_(file);                       // 版の印は読む前に取る（中身と組みにする）
+    const html = file.getBlob().getDataAsString('UTF-8');
+    if (!html || html.length < TRAINING_APP_MIN_CHARS_ || html.indexOf('<') < 0) return { ok: false, error: 'NOT_READY' };
+    if (v1 !== v) { try { cache.put('trn_app_v', v1, TRAINING_APP_VER_TTL_); } catch (e) {} }
+    return { ok: true, v: v1, html: html };
+  } catch (err) {
+    Logger.log('❌ training_app: ' + String(err).substring(0, 200));
+    return { ok: false, error: 'SERVER' };
+  }
+}
+
+/** GAS エディタから：アプリ本体が読めるか・鍵が違う人に返さないかを確かめる（中身と鍵はログに出さない） */
+function trainingAppSelfTest() {
+  const ppl = trainingPeople_(), no = Object.keys(ppl).filter(function (k) { return ppl[k].active; })[0];
+  if (!no) throw new Error('❌ 「人」タブに有効な番号がありません');
+  const t0 = Date.now();
+  const res = trainingApp_({ s: no, k: trainingKey_(no) });
+  const ms = Date.now() - t0;
+  const same = res.ok ? trainingApp_({ s: no, k: trainingKey_(no), have: res.v }) : {};
+  const bad = trainingApp_({ s: no, k: '000000000000000000000000' });
+  Logger.log('🧪 training_app selftest: 正しい鍵 ok=' + res.ok + (res.error ? ' error=' + res.error : '') + ' 文字数=' + (res.html ? res.html.length : 0) + ' 版=' + (res.v || '') + ' かかった時間=' + ms + 'ms ／ 同じ版=' + JSON.stringify({ ok: same.ok, same: same.same }) + ' ／ 違う鍵=' + JSON.stringify(bad));
+  return { ok: res.ok, chars: res.html ? res.html.length : 0, ms: ms, same: !!same.same, bad: bad };
+}
+
+/** GAS エディタから：Web アプリの入口（本番の URL）経由で、アプリ本体が最後まで届くか・何秒かかるかを確かめる（鍵と中身はログに出さない） */
+const TRAINING_APP_WEB_URL_ = 'https://script.google.com/macros/s/AKfycbxHLCD6vhnNZhSywyWmpaUuwt1goC4n9pwLNNlVzo-3gp9eSwAIMU_EXWPVdbt9Vw/exec';
+function trainingAppWebTest() {
+  const ppl = trainingPeople_(), no = Object.keys(ppl).filter(function (k) { return ppl[k].active; })[0];
+  if (!no) throw new Error('❌ 「人」タブに有効な番号がありません');
+  const post = function (k) {
+    const t0 = Date.now();
+    const r = UrlFetchApp.fetch(TRAINING_APP_WEB_URL_, { method: 'post', contentType: 'text/plain;charset=utf-8', payload: JSON.stringify({ action: 'training_app', s: no, k: k }), followRedirects: true, muteHttpExceptions: true });
+    const text = r.getContentText('UTF-8');
+    let j = {};
+    try { j = JSON.parse(text); } catch (e) {}
+    return { http: r.getResponseCode(), bytes: r.getContent().length, ms: Date.now() - t0, ok: j.ok === true, error: j.error || '', chars: j.html ? j.html.length : 0, end: j.html ? /<\/html>\s*$/i.test(j.html) : false };
+  };
+  const good = post(trainingKey_(no)), bad = post('000000000000000000000000');
+  Logger.log('🧪 training_app webtest: 正しい鍵=' + JSON.stringify(good) + ' ／ 違う鍵=' + JSON.stringify(bad));
+  return { good: good, bad: bad };
 }

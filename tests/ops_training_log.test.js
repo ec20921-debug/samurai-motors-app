@@ -54,7 +54,10 @@ function makeCtx(opts) {
   const keysHead = ['スタッフID', '名前', 'アプリ', '状態', '入れた端末', '鍵・リンク・ログインを出した日', '出した人', '止めた日', 'メモ', '最終更新'];
   const keys = new FakeSheet([keysHead].concat(opts.keyRows || []));
   const staff = [{ staffId: 'STAFF-006', chatId: '9155389742', nameJp: 'ナビン', nameEn: 'Navin' }, { staffId: 'STAFF-001', chatId: '8616516118', nameJp: 'ロン', nameEn: 'Ron' }];
+  const drive = { html: opts.appHtml, updated: 1796000000000, reads: 0, access: 'PRIVATE' };
+  const DriveApp = { Access: { PRIVATE: 'PRIVATE', ANYONE_WITH_LINK: 'ANYONE_WITH_LINK' }, getFileById: () => { drive.reads++; if (drive.html == null) throw new Error('not found'); return { getSharingAccess: () => drive.access, getLastUpdated: () => new Date(drive.updated), getSize: () => drive.html.length, getBlob: () => ({ getDataAsString: () => drive.html }) }; } };
   const ctx = {
+    DriveApp,
     console, OPS_TZ: 'Asia/Phnom_Penh', BOT_TYPE: { INTERNAL: 'internal' },
     Logger: { log: (s) => logs.push(String(s)) },
     Utilities: {
@@ -76,7 +79,7 @@ function makeCtx(opts) {
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(OPS, 'TrainingLog.gs'), 'utf8'), ctx, { filename: 'TrainingLog.gs' });
-  return { ctx, sheets, logs, sent, locks, keys, props, cacheStore };
+  return { ctx, sheets, logs, sent, locks, keys, props, cacheStore, drive };
 }
 const plain = (o) => JSON.parse(JSON.stringify(o));
 const ev = (s, type, ref, at) => ({ s, type, ref, at: at || '2026-11-30T03:00:00.000Z' });
@@ -196,4 +199,81 @@ test('公開先の URL に空白や # があれば送らない', () => {
   assert.throws(() => bad.ctx.trainingLinkSendMarked(), /TRAINING_APP_URL/);
   const http = makeCtx({ keyRows: rows, props: { TRAINING_APP_URL: 'http://example.github.io/x/' } });
   assert.throws(() => http.ctx.trainingLinkSendMarked(), /TRAINING_APP_URL/);
+});
+
+// ── アプリ本体を、鍵が合った人にだけ返す（training_app・2026-11-30 夜） ──
+const APP_HTML = '<!doctype html><html><body>' + 'SAMURAI NYUMON '.repeat(200) + '</body></html>';
+
+test('アプリ本体は、番号と鍵が合った人にだけ返す（違う鍵・止めた人には中身を返さない・Drive も読まない）', () => {
+  const { ctx, drive } = makeCtx({ appHtml: APP_HTML });
+  const ok = plain(ctx.trainingApp_({ s: '2', k: keyOf('2') }));
+  assert.equal(ok.ok, true);
+  assert.equal(ok.html, APP_HTML);
+  assert.ok(ok.v);
+  const before = drive.reads;
+  for (const b of [{ s: '2', k: keyOf('1') }, { s: '2', k: 'abc' }, { s: '2' }, { s: '3', k: keyOf('3') }, { s: '9', k: keyOf('9') }, { s: 'x', k: keyOf('2') }, { s: '2', k: [keyOf('2')] }, null]) {
+    const r = plain(ctx.trainingApp_(b));
+    assert.equal(r.ok, false);
+    assert.equal(r.html, undefined);
+  }
+  assert.equal(drive.reads, before, '鍵の合わない人のために Drive を読まない');
+});
+
+test('版が同じなら中身を返さない・ファイルを入れ替えたら新しい版を返す', () => {
+  const { ctx, drive, cacheStore } = makeCtx({ appHtml: APP_HTML });
+  const first = ctx.trainingApp_({ s: '2', k: keyOf('2') });
+  const same = plain(ctx.trainingApp_({ s: '2', k: keyOf('2'), have: first.v }));
+  assert.deepEqual(same, { ok: true, same: true, v: first.v });
+  drive.html = APP_HTML + '<!-- v2 -->'; drive.updated += 1000;
+  delete cacheStore.trn_app_v;                       // 60秒たった
+  const next = plain(ctx.trainingApp_({ s: '2', k: keyOf('2'), have: first.v }));
+  assert.equal(next.ok, true);
+  assert.notEqual(next.v, first.v);
+  assert.match(next.html, /v2/);
+  assert.equal(plain(ctx.trainingApp_({ s: '2', k: keyOf('2'), have: ['x'] })).ok, true, 'have が文字でなければ無視して返す');
+});
+
+test('丸ごとの受け取りは1時間 40 回まで（同じ版の確認は数えない）・ファイルが空なら NOT_READY・読めなければ SERVER', () => {
+  const { ctx } = makeCtx({ appHtml: APP_HTML });
+  let v = '';
+  for (let i = 0; i < 40; i++) { const r = ctx.trainingApp_({ s: '2', k: keyOf('2') }); assert.equal(r.ok, true); v = r.v; }
+  assert.equal(ctx.trainingApp_({ s: '2', k: keyOf('2') }).error, 'RATE_LIMIT');
+  assert.equal(ctx.trainingApp_({ s: '2', k: keyOf('2'), have: v }).same, true);
+  assert.equal(ctx.trainingApp_({ s: '1', k: keyOf('1') }).ok, true, 'ほかの人の数には入らない');
+  const empty = makeCtx({ appHtml: 'x' });
+  assert.equal(empty.ctx.trainingApp_({ s: '2', k: keyOf('2') }).error, 'NOT_READY');
+  const broken = makeCtx({});
+  const r = plain(broken.ctx.trainingApp_({ s: '2', k: keyOf('2') }));
+  assert.deepEqual(r, { ok: false, error: 'SERVER' });
+});
+
+test('アプリのファイルが「リンクを知っている人ならだれでも」になっていたら、正しい鍵でも配らない', () => {
+  const { ctx, drive, logs } = makeCtx({ appHtml: APP_HTML });
+  drive.access = 'ANYONE_WITH_LINK';
+  const r = plain(ctx.trainingApp_({ s: '2', k: keyOf('2') }));
+  assert.deepEqual(r, { ok: false, error: 'NOT_READY' });
+  assert.ok(logs.some((l) => /共有/.test(l)));
+  drive.access = 'PRIVATE';
+  assert.equal(ctx.trainingApp_({ s: '2', k: keyOf('2') }).ok, true);
+});
+
+test('鍵は1文字ちがい・長さちがい・前半だけ合うものも通さない', () => {
+  const { ctx } = makeCtx({ appHtml: APP_HTML });
+  const good = keyOf('2');
+  const flip = good.slice(0, 23) + (good[23] === '0' ? '1' : '0');
+  for (const k of [flip, good.slice(0, 12) + '0'.repeat(12), good + '0', good.slice(0, 23), good.toUpperCase() === good ? flip : good.toUpperCase()]) {
+    assert.equal(ctx.trainingApp_({ s: '2', k }).error, 'BAD_KEY');
+  }
+  assert.equal(ctx.trainingApp_({ s: '2', k: good }).ok, true);
+});
+
+test('中身を読んでいる間にファイルが入れ替わっても、版の印は読む前のもの（次に開いたとき取り直せる）', () => {
+  const { ctx, drive, cacheStore } = makeCtx({ appHtml: APP_HTML });
+  const first = ctx.trainingApp_({ s: '2', k: keyOf('2') });
+  assert.equal(first.v, String(drive.updated) + '-' + APP_HTML.length);
+  delete cacheStore.trn_app_v;
+  drive.html = APP_HTML + 'x'; drive.updated += 5;
+  const second = ctx.trainingApp_({ s: '2', k: keyOf('2'), have: first.v });
+  assert.equal(second.v, String(drive.updated) + '-' + drive.html.length);
+  assert.equal(second.html, drive.html);
 });
