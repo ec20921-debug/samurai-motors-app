@@ -148,8 +148,22 @@ test('管理グループへ：人ごとのまとめ・2人以上がまちがえ�
   assert.ok(t.includes('🎓 本番テスト：NYUMON-EXAM 18/20 pass'));
   assert.ok(t.includes('2人がまちがえた：Q-S6-1'));
   assert.ok(t.includes('「分かりにくい」が押された：Q-S6-1'));
-  assert.ok(t.includes('ナビン（質問）：ONR &lt;b&gt;256&lt;/b&gt;') && !t.includes('<b>256</b>'));
-  assert.ok(t.includes('（機械訳）'));
+  assert.ok(t.includes('スタッフが書いた文：1件'));
+  assert.ok(!t.includes('256&lt;'), '書いた文そのものは、毎日の「スタッフの声」で送る');
+});
+
+test('スタッフの声：その日のうちに管理グループへ・日本語の機械訳と原文・HTML は無害化・無い日は送らない', () => {
+  const { ctx, sent } = makeCtx();
+  const html = ctx.trainingFbSendNotes_('2026-12-09', false);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chatId, '-100999');
+  assert.equal(sent[0].o.message_thread_id, 77);
+  assert.ok(html.includes('❓ 質問｜<b>ナビン</b>'));
+  assert.ok(html.includes('日本語（機械訳）：（訳）'));
+  assert.ok(html.includes('原文：ONR &lt;b&gt;256&lt;/b&gt;') && !html.includes('<b>256</b>'));
+  sent.length = 0;
+  assert.equal(ctx.trainingFbSendNotes_('2026-12-07', false), '');
+  assert.equal(sent.length, 0);
 });
 
 test('だれも記録が無い3日は、管理グループへ1行だけ・教える人には送らない', () => {
@@ -174,13 +188,14 @@ test('スイッチが 1 でなければ送らない・時刻窓の外は送ら�
 test('同じ日に2回送らない・ふりかえりは3日あける（始めた日は送らない）', () => {
   const quiet = makeCtx({ props: { TRAINING_FEEDBACK_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-07' }, now: '2026-12-09T21:00:00+09:00' });
   quiet.ctx.maybeSendTrainingFeedback_();
-  assert.equal(quiet.sent.length, 0, '毎日のひとことは、TRAINING_FB_DAILY_ON が 1 でなければ送らない');
+  assert.deepEqual(quiet.sent.map((s) => s.chatId), ['-100999'], '毎日のひとことは送らない。その日のスタッフの声だけ管理グループへ');
   const a = makeCtx({ props: { TRAINING_FEEDBACK_ON: '1', TRAINING_FB_DAILY_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-07' }, now: '2026-12-09T21:00:00+09:00' });
   a.ctx.maybeSendTrainingFeedback_();
-  assert.deepEqual(a.sent.map((s) => s.chatId).sort(), ['222', '333'], '12/9 は毎日のひとことだけ（ふりかえりは 12/10）');
+  assert.deepEqual(a.sent.map((s) => s.chatId).sort(), ['-100999', '222', '333'], '12/9 は毎日のひとことと、その日のスタッフの声（ふりかえりは 12/10）');
+  assert.ok(!a.sent.find((s) => s.chatId === '-100999').text.includes('ふりかえり'));
   a.state.now = new Date('2026-12-09T21:01:00+09:00');
   a.ctx.maybeSendTrainingFeedback_();
-  assert.equal(a.sent.length, 2, '次の1分でもう一度は送らない');
+  assert.equal(a.sent.length, 3, '次の1分でもう一度は送らない');
   a.sent.length = 0;
   a.state.now = new Date('2026-12-10T21:00:00+09:00');
   a.ctx.maybeSendTrainingFeedback_();

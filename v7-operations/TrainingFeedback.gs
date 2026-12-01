@@ -22,6 +22,7 @@ const TRAINING_FB_ON_PROP_ = 'TRAINING_FEEDBACK_ON';
 const TRAINING_FB_DAILY_ON_PROP_ = 'TRAINING_FB_DAILY_ON';   // '1' のときだけ「毎日のひとこと」を送る（ふだんは切）
 const TRAINING_FB_DAILY_PROP_ = 'TRAINING_FB_LAST_DAILY';
 const TRAINING_FB_REVIEW_PROP_ = 'TRAINING_FB_LAST_REVIEW';
+const TRAINING_FB_NOTES_PROP_ = 'TRAINING_FB_LAST_NOTES';
 const TRAINING_Q_SHEET_ = '問題';
 const TRAINING_FB_TZ_ = 'Asia/Phnom_Penh';
 const TRAINING_FB_REVIEW_DAYS_ = 3;
@@ -217,14 +218,40 @@ function trainingFbReviewHtml_(days, people, by, Q) {
     hard.slice(0, 6).forEach(function (id) { lines.push('・' + wrongPeople[id] + '人がまちがえた：' + qLabel(id)); });
     unc.slice(0, 6).forEach(function (id) { lines.push('・「分かりにくい」が押された：' + qLabel(id) + (unclear[id] > 1 ? '（' + unclear[id] + '人）' : '')); });
   }
-  if (notes.length) {
-    lines.push('', '💬 <b>スタッフの声</b>');
-    notes.slice(0, 12).forEach(function (n) {
-      const ja = trainingFbJa_(n.text);
-      lines.push('・' + n.name + '（' + (NOTE[n.type] || n.type) + '）：' + E(n.text) + (ja && ja !== n.text ? '\n　（機械訳）' + E(ja) : ''));
-    });
-  }
+  if (notes.length) lines.push('', '💬 スタッフが書いた文：' + notes.length + '件（その日のうちに、このトピックへ日本語の訳つきで届いています）');
   return lines.join('\n');
+}
+
+/**
+ * スタッフの声（アイデア・質問・今日のひと言）を、その日のうちに管理グループへ（日本語の機械訳つき）。無ければ ''
+ * 2026-12-01 Daisuke「管理グループへは日本語にしてもらわないと五木田さんが分からない」。質問を3日待たせないため、毎日送る
+ */
+function trainingFbNotesHtml_(day, people, by) {
+  const E = trainingFbEsc_, NOTE = { idea: '💡 アイデア', question: '❓ 質問', today: '🗒 今日のひと言' };
+  const lines = [];
+  Object.keys(by).sort(function (a, b) { return Number(a) - Number(b); }).forEach(function (no) {
+    if (!people[no] || !people[no].active) return;
+    by[no].notes.slice(0, 10).forEach(function (n) {
+      const ja = trainingFbJa_(n.text);
+      lines.push('', (NOTE[n.type] || E(n.type)) + '｜<b>' + E(people[no].name || ('番号' + no)) + '</b>');
+      if (ja && ja !== n.text) lines.push('日本語（機械訳）：' + E(ja));
+      lines.push('原文：' + E(n.text));
+    });
+  });
+  if (!lines.length) return '';
+  return ['💬 <b>教育アプリ — スタッフの声</b>（' + Number(day.substring(5, 7)) + '/' + Number(day.substring(8, 10)) + '）'].concat(lines, ['', '※ 訳は機械訳です。大事な所は原文で確かめてください。']).join('\n');
+}
+
+function trainingFbSendNotes_(day, dryRun) {
+  const people = trainingPeople_(), by = trainingFbStats_(trainingFbRecords_([day]));
+  const html = trainingFbNotesHtml_(day, people, by);
+  if (!html || dryRun) return html;
+  const cfg = getConfig();
+  if (cfg.adminGroupId && cfg.adminDailyReportThreadId) {
+    const res = sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, html, { parse_mode: 'HTML', message_thread_id: Number(cfg.adminDailyReportThreadId), disable_web_page_preview: true });
+    Logger.log((res && res.ok ? '📤 ' : '❌ ') + '教育アプリのスタッフの声（管理グループ）');
+  }
+  return html;
 }
 
 /** その日の「毎日のひとこと」を、記録がある人に送る */
@@ -293,6 +320,10 @@ function maybeSendTrainingFeedback_() {
     props.setProperty(TRAINING_FB_DAILY_PROP_, today);   // 送る前に印（多重送信の防止を優先）
     trainingFbSendDaily_(today, false);
   }
+  if (props.getProperty(TRAINING_FB_NOTES_PROP_) !== today) {
+    props.setProperty(TRAINING_FB_NOTES_PROP_, today);
+    trainingFbSendNotes_(today, false);
+  }
   const last = String(props.getProperty(TRAINING_FB_REVIEW_PROP_) || '');
   const lastMs = /^\d{4}-\d{2}-\d{2}$/.test(last) ? new Date(last + 'T12:00:00+07:00').getTime() : 0;
   const todayMs = new Date(today + 'T12:00:00+07:00').getTime();
@@ -323,5 +354,6 @@ function trainingFeedbackPreview() {
   d.forEach(function (x) { Logger.log('— 毎日のひとこと → ' + x.staffId + '\n' + x.text); });
   r.teach.forEach(function (x) { Logger.log('— 教える人へ → ' + x.staffId + '\n' + x.text); });
   Logger.log('— 管理グループへ\n' + r.review);
+  Logger.log('— 管理グループへ（今日のスタッフの声）\n' + (trainingFbSendNotes_(trainingFbDay_(now), true) || '（今日は無し）'));
   return { daily: d.length, teach: r.teach.length };
 }
