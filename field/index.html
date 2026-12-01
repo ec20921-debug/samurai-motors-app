@@ -352,7 +352,7 @@ body.test .bar::before{content:"🧪 TEST";position:absolute;right:12px;top:-30p
 // ═══════════════════════════════════════════════════════════════
 //  設定
 // ═══════════════════════════════════════════════════════════════
-var APP_VERSION = 'field-20261129-165745';   // stamp_build.py が同期時に書き換える
+var APP_VERSION = 'field-20261201-201354';   // stamp_build.py が同期時に書き換える
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbwV8eVN6KJvfMnQLkNmbOqYsjpvQSJTCqk40kfyMFzRjxFItJ8-4VxOV4U9MojLH4U/exec';
 var OLD_APP_URL = '../job-manager.html';
 // 勤怠・経費・（今後）営業は勤務Bot側の GAS（v7-operations）。日報はこのアプリでは扱わない（2026-10-24 別管理）
@@ -1987,6 +1987,7 @@ function sjConfirmHtml(c) {
   }
   return h;
 }
+var SJ_SEND_WAIT_MS = 12000;   // 「送る」の保存を待つ上限
 function sjSend(c, btn) {
   if (!sjCanSend(c)) { btn.disabled = false; return; }
   var guide = sjGuide(c.job, c.who, c.rate);
@@ -1997,11 +1998,21 @@ function sjSend(c, btn) {
   var v = sjVals(c);
   c.pay = v.pay; c.amount = v.amount; c.list = v.list; c.rate = v.rate; c.src = 'shop';
   // 保存の失敗と、保存後の画面の描画エラーを分ける（前は描画のエラーも「⚠ IndexedDB」になっていた・2026-11-09）
+  // 保存が返ってこない時（端末の保管庫が固まる等）に「送る」が押せないまま残らないよう、待つ時間に上限をつける（2026-12-01）。
+  //   終了の client_id（c.endCid）は同じなので、もう一度「送る」を押しても二重にはならない
+  var settled = false;
+  var guard = setTimeout(function () {
+    if (settled || c.step === 'done') return;
+    c.sending = false; c.askOff = false; if (S.cur === c && S.view === 'job') renderJob(); idbFail();
+  }, SJ_SEND_WAIT_MS);
   queueEnd(c).then(function () {
+    settled = true; clearTimeout(guard);
     S.done[c.job.id] = { pay: c.pay, amountDone: c.amount, menuDone: Object.keys(c.svc).filter(function (k) { return !c.svc[k].skip; }), test: !!c.test };
     Outbox.kvSet('done:' + ppDate(0), S.done).catch(function () {});
+    c.sending = false;
     c.step = 'done'; Outbox.kvDel('draft').catch(function () {}); renderJob(); window.scrollTo(0, 0);
   }, function () {
+    settled = true; clearTimeout(guard);
     // 保存できなかった: 画面を描き直して「正しい・送る」が点線（押せない）のまま残らないようにする。
     //   offOk は残すので、もう一度「送る」を押せば確認なしで保存をやり直す
     c.sending = false; c.askOff = false; renderJob(); idbFail();
@@ -2090,6 +2101,7 @@ function boot() {
       S.local = (r[4] || []).filter(function (l) { return l.date >= ppDate(-1); });
       if (r[3] && r[3].job) {
         S.cur = r[3];
+        S.cur.sending = false;   // 「送る」の途中の印は持ち越さない（残ると開き直しても「送る」が効かない・2026-12-01 LEXUS RX350 の終了が届かなかった件）
         if (S.cur.pay === 'cash') S.cur.pay = '';   // 旧い下書きの現金（2026-10-25 で廃止）は選び直してもらう
         if (S.cur.step !== 'done') { S.view = 'job'; setTimeout(function () { toast('↺ ' + t('draft_restored'), 'ok'); }, 300); }
         else S.cur = null;
