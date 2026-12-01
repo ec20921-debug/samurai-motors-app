@@ -80,7 +80,13 @@ function makeCtx(opts) {
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; } }) },
     CacheService: { getScriptCache: () => ({ get: () => null, put: () => {} }) },
     LanguageApp: { translate: (t) => '（訳）' + t.length + '字' },
-    SpreadsheetApp: { openById: () => ({ getSheetByName: (n) => sheets[n] || null }) },
+    SpreadsheetApp: { openById: (id) => {
+      const nh = (opts.nihongo || {})[id];
+      if (nh === 'ERROR') throw new Error('no access');
+      if (nh) return { getSheetByName: (n) => nh[n] || null, getSpreadsheetTimeZone: () => 'Asia/Phnom_Penh' };
+      if (/^1ggs8|^1yBs0/.test(String(id))) return { getSheetByName: () => null, getSpreadsheetTimeZone: () => 'Asia/Phnom_Penh' };
+      return { getSheetByName: (n) => sheets[n] || null };
+    } },
     findStaffById: (id) => staff[id] || null,
     portalRoleOf_: () => opts.role || null,
     getConfig: () => ({ adminGroupId: '-100999', adminDailyReportThreadId: '77' }),
@@ -251,6 +257,29 @@ test('名鑑の学習：人ごとの達成レベル・できた問題（いち�
   assert.equal(ron.percent, 0);
   assert.ok(n.units.find((u) => u.label === 'SAMURAI WASH' && u.total === 3 && u.ok === 2));
   assert.ok(!JSON.stringify(r).includes('ナビン'), '名前は返さない（名鑑の側でスタッフID とつなぐ）');
+});
+
+test('名鑑の学習：日本語アプリの分数（人ごとのシートの「日別」）・読めないシートがあっても、ほかは返す', () => {
+  const NAVIN = '1ggs8knh6S1RCcQ2Sg-eqD_yTEPe2CxIu2hVoWzAhc9w', TINUN = '1yBs0y1bVw99LBRheXVDsPG1F0kpbDJ1opIa8l0JqvYQ';
+  const daily = new Sheet([['日付', '勉強した分', '回答数', '正解数', '正答率', 'XP', 'ミッション(0-3)', 'ミッション達成', '現場で言えた', '連続日数', 'ランク', '更新'],
+    ['2026-11-20', 12.4, 30, 20, 0.66, 50, 3, '🏆', '', 1, 'しろ', ''], ['2026-12-07', 16.2, 40, 30, 0.75, 80, 3, '🏆', '', 1, 'しろ', ''],
+    [new Date('2026-12-09T05:00:00+07:00'), 31, 60, 50, 0.83, 120, 3, '🏆', '○', 2, 'きいろ', ''], ['2026-12-08', 0, 0, 0, '', 0, 0, '', '', '', '', '']]);
+  const now = new Sheet([['項目', '値'], ['ランク', 'きいろ'], ['XP', 250], ['レッスン', '4 / 25']]);
+  const { ctx } = makeCtx({ role: 'admin', nihongo: { [NAVIN]: { '日別': daily, 'いま': now }, [TINUN]: 'ERROR' } });
+  const r = JSON.parse(JSON.stringify(ctx.trainingProgress_({ token: 't', apikey: 'k' })));
+  const n = r.people['STAFF-006'].nihongo;
+  assert.equal(n.minutesTotal, 12 + 16 + 31);
+  assert.equal(n.minutes7, 16 + 31);
+  assert.equal(n.days14, 2);
+  assert.equal(n.mins[13], 31);
+  assert.equal(n.mins[11], 16);
+  assert.equal(n.lastDay, '2026-12-09');
+  assert.equal(n.streak, 2);
+  assert.equal(n.rank, 'きいろ');
+  assert.equal(n.lesson, '4 / 25');
+  assert.equal(r.people['STAFF-008'].nihongo, undefined, '読めないシートの人には付けない');
+  assert.equal(r.people['STAFF-008'].level, 'NYUMON 合格', 'NYUMON の分はそのまま返る');
+  assert.equal(r.people['STAFF-001'].nihongo, undefined, 'ロン君は日本語アプリの対象ではない');
 });
 
 if (process.env.SAMPLE) {

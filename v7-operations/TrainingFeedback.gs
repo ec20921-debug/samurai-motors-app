@@ -471,6 +471,46 @@ function trainingProgressBuild_(now) {
   return { days: days, people: out };
 }
 
+// 日本語アプリ（SAMURAI NIHONGO）の分数も、名鑑の「学習」に出す（2026-12-01 Daisuke）。人ごとの記録のシートの「日別」「いま」を読むだけ
+const TRAINING_NIHONGO_SHEETS_ = [
+  { staffId: 'STAFF-006', id: '1ggs8knh6S1RCcQ2Sg-eqD_yTEPe2CxIu2hVoWzAhc9w' },   // ナビン
+  { staffId: 'STAFF-008', id: '1yBs0y1bVw99LBRheXVDsPG1F0kpbDJ1opIa8l0JqvYQ' }    // ティヌン（v14 で分けたシート）
+];
+
+/** 日本語アプリ → { スタッフID: { mins:[14日], minutes7, minutesTotal, days14, lastDay, streak, rank, lesson } }。読めない人は入れない */
+function trainingNihongo_(days) {
+  const out = {}, dayIx = {};
+  days.forEach(function (d, i) { dayIx[d] = i; });
+  TRAINING_NIHONGO_SHEETS_.forEach(function (x) {
+    try {
+      const book = SpreadsheetApp.openById(x.id), sh = book.getSheetByName('日別');
+      if (!sh) return;
+      let tz = TRAINING_FB_TZ_;
+      try { tz = book.getSpreadsheetTimeZone() || tz; } catch (e) { /* 既定のまま */ }
+      const vals = sh.getDataRange().getValues(), head = (vals[0] || []).map(function (h) { return String(h).trim(); });
+      const cD = head.indexOf('日付'), cM = head.indexOf('勉強した分'), cS = head.indexOf('連続日数');
+      if (cD < 0 || cM < 0) return;
+      const r = { mins: days.map(function () { return 0; }), minutes7: 0, minutesTotal: 0, days14: 0, lastDay: '', streak: 0, rank: '', lesson: '' };
+      for (let i = 1; i < vals.length; i++) {
+        const v = vals[i][cD];
+        const d = Object.prototype.toString.call(v) === '[object Date]' ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : String(v || '').trim().replace(/^'/, '').substring(0, 10).replace(/\//g, '-');
+        const m = Math.round(Number(vals[i][cM]) || 0);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || m <= 0) continue;
+        r.minutesTotal += m;
+        if (d > r.lastDay) { r.lastDay = d; r.streak = cS >= 0 ? Number(vals[i][cS]) || 0 : 0; }
+        if (dayIx[d] != null) { r.mins[dayIx[d]] = m; r.days14++; if (dayIx[d] >= days.length - 7) r.minutes7 += m; }
+      }
+      const now = book.getSheetByName('いま');
+      if (now) now.getDataRange().getValues().forEach(function (row) {
+        if (row[0] === 'ランク') r.rank = String(row[1] || '');
+        if (row[0] === 'レッスン') r.lesson = String(row[1] || '');
+      });
+      out[x.staffId] = r;
+    } catch (err) { Logger.log('⚠️ 名鑑の学習: 日本語のシートを読めません ' + x.staffId + ' ' + String(err).substring(0, 120)); }
+  });
+  return out;
+}
+
 function trainingProgress_(body) {
   try {
     const role = portalRoleOf_(String((body && body.token) || ''), String((body && body.apikey) || ''));
@@ -479,6 +519,8 @@ function trainingProgress_(body) {
     const hit = cache.get('trn_progress');
     if (hit) { try { return JSON.parse(hit); } catch (e) { /* 作り直す */ } }
     const now = new Date(), b = trainingProgressBuild_(now);
+    const nh = trainingNihongo_(b.days);
+    Object.keys(nh).forEach(function (id) { if (b.people[id]) b.people[id].nihongo = nh[id]; else b.people[id] = { staffId: id, nihongoOnly: true, nihongo: nh[id] }; });
     const out = { ok: true, at: Utilities.formatDate(now, TRAINING_FB_TZ_, 'M/d H:mm'), days: b.days, people: b.people };
     try { cache.put('trn_progress', JSON.stringify(out), TRAINING_PROGRESS_TTL_); } catch (e) { /* 大きすぎる時はキャッシュしない */ }
     return out;
