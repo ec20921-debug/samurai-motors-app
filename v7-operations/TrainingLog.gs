@@ -85,12 +85,13 @@ function trainingPeople_() {
   if (sheet) {
     const vals = sheet.getDataRange().getValues();
     const head = (vals[0] || []).map(function (h) { return String(h).trim(); });
-    const cNo = head.indexOf('番号'), cId = head.indexOf('スタッフID'), cName = head.indexOf('名前'), cOn = head.indexOf('有効');
+    const cNo = head.indexOf('番号'), cId = head.indexOf('スタッフID'), cName = head.indexOf('名前'), cOn = head.indexOf('有効'), cTeach = head.indexOf('教える人');
     for (let r = 1; r < vals.length; r++) {
       const no = String(vals[r][cNo] == null ? '' : vals[r][cNo]).trim();
       if (!/^\d{1,3}$/.test(no)) continue;
       const on = cOn < 0 ? true : (vals[r][cOn] === true || String(vals[r][cOn]).trim().toUpperCase() === 'TRUE');
-      out[no] = { staffId: cId < 0 ? '' : String(vals[r][cId]).trim(), name: cName < 0 ? '' : String(vals[r][cName]).trim(), active: on };
+      out[no] = { staffId: cId < 0 ? '' : String(vals[r][cId]).trim(), name: cName < 0 ? '' : String(vals[r][cName]).trim(), active: on,
+        teach: cTeach >= 0 && (vals[r][cTeach] === true || String(vals[r][cTeach]).trim().toUpperCase() === 'TRUE') };   // 教える人（まちがえた所の知らせを受ける・TrainingFeedback.gs）
     }
   }
   try { cache.put('trn_people', JSON.stringify(out), TRAINING_PEOPLE_TTL_); } catch (e) {}

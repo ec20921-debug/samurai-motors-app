@@ -28,6 +28,8 @@ function pollInternalBot() {
   try { maybeSendWeeklySalesReport_(); } catch (e) { Logger.log('❌ maybeSendWeeklySalesReport_: ' + e); }
   // 月次売上レポート（毎月1日 09:00〜09:29 JST・先月の売上とサービス明細＋その前の月との比較・WeeklySalesReport.gs）
   try { maybeSendMonthlySalesReport_(); } catch (e) { Logger.log('❌ maybeSendMonthlySalesReport_: ' + e); }
+  // 教育アプリの記録を返す（毎日 21:00〜21:29 JST・スイッチ TRAINING_FEEDBACK_ON が '1' のときだけ・TrainingFeedback.gs）
+  try { maybeSendTrainingFeedback_(); } catch (e) { Logger.log('❌ maybeSendTrainingFeedback_: ' + e); }
 
   const props = PropertiesService.getScriptProperties();
   const offsetKey = STORAGE_KEYS.POLL_OFFSET_PREFIX + BOT_TYPE.INTERNAL;

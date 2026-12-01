@@ -1,0 +1,324 @@
+/**
+ * TrainingFeedback.gs — 教育アプリ（NYUMON）の記録を、本人・教える人（ロン君）・管理グループへ返す（2026-12-01）
+ *
+ * Daisuke「学習結果の Telegram への配信とフィードバックと改善の流れ」→「お願い」（2026-12-01）
+ * 五木田さんの答え（依頼書 D）：流れ＝毎日のひとこと → 3日ごとのふりかえり → ロン君と五木田さんへ返す／
+ *   3日ごとは管理グループへ／ロン君には「間違えた部分のみ」／本人には点数を見せる
+ *
+ * 【送るもの】（どれも勤務Bot から・1分トリガー pollInternalBot → maybeSendTrainingFeedback_）
+ *   1) 毎日のひとこと（本人の Telegram へ・クメール語）… その日に記録がある人だけ。分数・正解の数・見直す問題（2問まで）・本番テストの結果
+ *   2) 教える人へ（3日ごと・クメール語）… 「人」タブの「教える人」が TRUE の人へ。ほかの人がまちがえた問題と正しい答えだけ（点数は入れない）
+ *   3) 3日ごとのふりかえり（管理グループの日報トピックへ・日本語）… 人ごとのまとめ・見直したい問題・スタッフが書いた文（機械訳つき）
+ *
+ * 【止め方・始め方】 Script Property「TRAINING_FEEDBACK_ON」が '1' のときだけ送る。
+ *   始める＝trainingFeedbackOn を実行（次のふりかえりは3日後）／止める＝trainingFeedbackOff を実行／文面だけ見る＝trainingFeedbackPreview（送らない）
+ *
+ * 【時刻】 毎日 21:00〜21:29 JST（＝プノンペン 19:00〜）。日付はプノンペンの日付で数える
+ * 【問題の文】 記録のシートの「問題」タブ（ID・単元・問題〈日本語／クメール語〉・正しい答え〈日本語／クメール語〉）。アプリの版が変わったら入れ直す
+ * 【クメール語】 送信文の決まり文句は Panha 校閲済み（2026-12-01）。問題と答えの文はアプリの中の文をそのまま出す
+ */
+
+const TRAINING_FB_ON_PROP_ = 'TRAINING_FEEDBACK_ON';
+const TRAINING_FB_DAILY_PROP_ = 'TRAINING_FB_LAST_DAILY';
+const TRAINING_FB_REVIEW_PROP_ = 'TRAINING_FB_LAST_REVIEW';
+const TRAINING_Q_SHEET_ = '問題';
+const TRAINING_FB_TZ_ = 'Asia/Phnom_Penh';
+const TRAINING_FB_REVIEW_DAYS_ = 3;
+const TRAINING_FB_SCAN_ROWS_ = 12000;   // 記録のシートの下から読む行数（3人×3日ぶんには十分）
+const TRAINING_FB_DAY_MS_ = 24 * 3600 * 1000;
+
+// クメール語の決まり文句（Panha 校閲済み 2026-12-01・言いかえない）
+const TRAINING_FB_KM_ = {
+  dailyHead: '📚 SAMURAI NYUMON — លទ្ធផលថ្ងៃនេះ',
+  minutes: '⏱ បានរៀន {m} នាទី',
+  quiz: '✅ ឆ្លើយត្រូវ {c} សំណួរ ក្នុងចំណោម {n} សំណួរ',
+  allOk: '👏 ឆ្លើយត្រូវទាំងអស់!',
+  again: '🔁 សំណួរដែលគួរមើលម្តងទៀត៖',
+  answer: 'ចម្លើយត្រូវ៖ {a}',
+  examPass: '🎓 តេស្តផ្លូវការ៖ {r} — ជាប់',
+  examFail: '🎓 តេស្តផ្លូវការ៖ {r} — មិនទាន់ជាប់ទេ',
+  dailyClose: 'សូមអរគុណដែលបានខិតខំរៀនថ្ងៃនេះ។',
+  teachHead: '📚 NYUMON — សំណួរដែលបុគ្គលិកមិនទាន់ឆ្លើយត្រូវ ({d} ថ្ងៃចុងក្រោយ)',
+  times: '(ខុស {k} ដង)',
+  teachClose: 'សូមជួយពន្យល់ចំណុចទាំងនេះម្តងទៀត។ សូមអរគុណ!'
+};
+
+function trainingFbEsc_(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function trainingFbFill_(tpl, vars) {
+  return tpl.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] == null ? '' : String(vars[k]); });
+}
+function trainingFbDay_(d) { return Utilities.formatDate(d, TRAINING_FB_TZ_, 'yyyy-MM-dd'); }
+
+/** now をふくむ直近 n 日の日付（古い順） */
+function trainingFbDays_(now, n) {
+  const out = [];
+  for (let i = n - 1; i >= 0; i--) out.push(trainingFbDay_(new Date(now.getTime() - i * TRAINING_FB_DAY_MS_)));
+  return out;
+}
+
+/** 記録の1行が「何日の記録か」（端末の時刻 at を使う。おかしければ受信日時） */
+function trainingFbRowDay_(received, at) {
+  const rec = received instanceof Date ? received : new Date(String(received).replace(' ', 'T') + '+07:00');
+  const a = at instanceof Date ? at : new Date(String(at));
+  const recOk = !isNaN(rec.getTime()), aOk = !isNaN(a.getTime());
+  if (aOk && (!recOk || (a.getTime() <= rec.getTime() + TRAINING_FB_DAY_MS_ && a.getTime() >= rec.getTime() - 14 * TRAINING_FB_DAY_MS_))) return trainingFbDay_(a);
+  return recOk ? trainingFbDay_(rec) : '';
+}
+
+/** 「記録」タブ → days に入る日の記録だけ [{ no, type, ref, day }] */
+function trainingFbRecords_(days) {
+  const sheet = trainingSs_().getSheetByName(TRAINING_REC_SHEET_);
+  if (!sheet) return [];
+  const last = sheet.getLastRow();
+  if (last < 2) return [];
+  const from = Math.max(2, last - TRAINING_FB_SCAN_ROWS_ + 1);
+  const vals = sheet.getRange(from, 1, last - from + 1, TRAINING_REC_HEADERS_.length).getValues();
+  const want = {};
+  days.forEach(function (d) { want[d] = true; });
+  const out = [];
+  for (let i = 0; i < vals.length; i++) {
+    const r = vals[i];
+    const day = trainingFbRowDay_(r[0], r[5]);
+    if (!want[day]) continue;
+    out.push({ no: String(r[1]).trim(), type: String(r[3]).trim(), ref: String(r[4]), day: day });
+  }
+  return out;
+}
+
+/** 記録 → 番号ごとのまとめ */
+function trainingFbStats_(recs) {
+  const by = {};
+  recs.forEach(function (r) {
+    const st = by[r.no] || (by[r.no] = { minutes: 0, answered: 0, correct: 0, days: {}, wrong: {}, unclear: {}, stamps: 0, exams: [], notes: [] });
+    st.days[r.day] = true;
+    if (r.type === 'view' && r.ref === 'TIME-1m') { st.minutes++; return; }
+    if (r.type === 'correct' || r.type === 'incorrect' || r.type === 'retry_correct' || r.type === 'retry_incorrect') {
+      const ok = r.type === 'correct' || r.type === 'retry_correct';
+      st.answered++;
+      if (ok) st.correct++; else st.wrong[r.ref] = (st.wrong[r.ref] || 0) + 1;
+      return;
+    }
+    if (r.type === 'exam_incorrect') { st.wrong[r.ref] = (st.wrong[r.ref] || 0) + 1; return; }
+    if (r.type === 'exam_done') { st.exams.push(r.ref); return; }
+    if (r.type === 'unclear') { st.unclear[r.ref] = true; return; }
+    if (r.type === 'stamp') { st.stamps++; return; }
+    if (r.type === 'idea' || r.type === 'question' || r.type === 'today') { st.notes.push({ type: r.type, text: r.ref }); return; }
+  });
+  return by;
+}
+
+/** 「問題」タブ → { ID: { unit, jp, km, ansJp, ansKm } } */
+function trainingFbQuestions_() {
+  const out = {};
+  const sheet = trainingSs_().getSheetByName(TRAINING_Q_SHEET_);
+  if (!sheet) return out;
+  const vals = sheet.getDataRange().getValues();
+  for (let r = 1; r < vals.length; r++) {
+    const id = String(vals[r][0] || '').trim();
+    if (id) out[id] = { unit: String(vals[r][1] || ''), jp: String(vals[r][2] || ''), km: String(vals[r][3] || ''), ansJp: String(vals[r][4] || ''), ansKm: String(vals[r][5] || '') };
+  }
+  return out;
+}
+
+/** まちがえた問題を、多い順に（同じ数なら ID 順） */
+function trainingFbWrongList_(st) {
+  return Object.keys(st.wrong).sort(function (a, b) { return (st.wrong[b] - st.wrong[a]) || (a < b ? -1 : 1); });
+}
+
+/** 本番テストの結果の文字（例：NYUMON-EXAM 18/20 pass）→ { score, pass, known } */
+function trainingFbExam_(ref) {
+  const m = /(\d+\s*\/\s*\d+)\s*(pass|fail)?/i.exec(String(ref));
+  return m ? { score: m[1].replace(/\s+/g, ''), pass: String(m[2] || '').toLowerCase() === 'pass', known: !!m[2] } : null;
+}
+
+/** 毎日のひとこと（本人へ・クメール語）。返すものが無ければ '' */
+function trainingFbDailyText_(st, Q) {
+  const K = TRAINING_FB_KM_, lines = [K.dailyHead];
+  if (st.minutes > 0) lines.push(trainingFbFill_(K.minutes, { m: st.minutes }));
+  if (st.answered > 0) {
+    lines.push(trainingFbFill_(K.quiz, { c: st.correct, n: st.answered }));
+    if (st.correct === st.answered) lines.push(K.allOk);
+  }
+  st.exams.forEach(function (ref) {
+    const ex = trainingFbExam_(ref);
+    if (ex && ex.known) lines.push(trainingFbFill_(ex.pass ? K.examPass : K.examFail, { r: ex.score }));
+  });
+  if (lines.length === 1) return '';
+  const wrong = trainingFbWrongList_(st).filter(function (id) { return Q[id] && Q[id].km; }).slice(0, 2);
+  if (wrong.length) {
+    lines.push('', K.again);
+    wrong.forEach(function (id) {
+      lines.push('• ' + Q[id].km);
+      if (Q[id].ansKm) lines.push('  ' + trainingFbFill_(K.answer, { a: Q[id].ansKm }));
+    });
+  }
+  lines.push('', K.dailyClose);
+  return lines.join('\n');
+}
+
+/** 教える人へ（クメール語）。まちがえた問題と正しい答えだけ。無ければ '' */
+function trainingFbTeachText_(items) {
+  const K = TRAINING_FB_KM_, lines = [];
+  items.forEach(function (it) {
+    const rows = [];
+    trainingFbWrongList_(it.st).slice(0, 8).forEach(function (id) {
+      const q = it.Q[id];
+      if (!q || !q.km) return;
+      rows.push('• ' + q.km + (it.st.wrong[id] > 1 ? ' ' + trainingFbFill_(K.times, { k: it.st.wrong[id] }) : ''));
+      if (q.ansKm) rows.push('  ' + trainingFbFill_(K.answer, { a: q.ansKm }));
+    });
+    if (rows.length) { lines.push('', '👤 ' + it.name); Array.prototype.push.apply(lines, rows); }
+  });
+  if (!lines.length) return '';
+  return [trainingFbFill_(K.teachHead, { d: TRAINING_FB_REVIEW_DAYS_ })].concat(lines, ['', K.teachClose]).join('\n');
+}
+
+function trainingFbJa_(text) {
+  try { return String(LanguageApp.translate(String(text), '', 'ja') || ''); } catch (e) { return ''; }
+}
+
+/** 3日ごとのふりかえり（管理グループへ・日本語・Telegram HTML） */
+function trainingFbReviewHtml_(days, people, by, Q) {
+  const E = trainingFbEsc_, md = function (d) { return Number(d.substring(5, 7)) + '/' + Number(d.substring(8, 10)); };
+  const lines = ['📚 <b>教育アプリ NYUMON — ' + days.length + '日ごとのふりかえり</b>（' + md(days[0]) + '〜' + md(days[days.length - 1]) + '）'];
+  const nos = Object.keys(people).filter(function (no) { return people[no].active; }).sort(function (a, b) { return Number(a) - Number(b); });
+  if (!nos.some(function (no) { return by[no]; })) {
+    lines.push('', 'この' + days.length + '日、学習の記録はありません。');
+    return lines.join('\n');
+  }
+  const qLabel = function (id) { return E(id) + (Q[id] && Q[id].jp ? ' ' + E(Q[id].jp) : ''); };
+  const NOTE = { idea: 'アイデア', question: '質問', today: '今日のひと言' };
+  const wrongPeople = {}, unclear = {}, notes = [];
+  nos.forEach(function (no) {
+    const st = by[no], name = E(people[no].name || ('番号' + no));
+    if (!st) { lines.push('', '👤 <b>' + name + '</b>：記録なし'); return; }
+    const parts = ['やった日 ' + Object.keys(st.days).length + '/' + days.length + '日', st.minutes + '分'];
+    if (st.answered) parts.push('問題 ' + st.answered + '問（正解 ' + st.correct + '＝' + Math.round(st.correct * 100 / st.answered) + '%）');
+    if (st.stamps) parts.push('スタンプ ' + st.stamps);
+    lines.push('', '👤 <b>' + name + '</b>：' + parts.join('・'));
+    st.exams.forEach(function (ref) { lines.push('　🎓 本番テスト：' + E(ref)); });
+    const wl = trainingFbWrongList_(st);
+    if (wl.length) {
+      lines.push('　まちがえた問題：');
+      wl.slice(0, 8).forEach(function (id) { lines.push('　・' + qLabel(id) + (st.wrong[id] > 1 ? '（' + st.wrong[id] + '回）' : '')); });
+      if (wl.length > 8) lines.push('　・ほか ' + (wl.length - 8) + '問');
+    }
+    wl.forEach(function (id) { wrongPeople[id] = (wrongPeople[id] || 0) + 1; });
+    Object.keys(st.unclear).forEach(function (id) { unclear[id] = (unclear[id] || 0) + 1; });
+    st.notes.forEach(function (n) { notes.push({ name: name, type: n.type, text: n.text }); });
+  });
+  const hard = Object.keys(wrongPeople).filter(function (id) { return wrongPeople[id] >= 2; }).sort(function (a, b) { return (wrongPeople[b] - wrongPeople[a]) || (a < b ? -1 : 1); });
+  const unc = Object.keys(unclear).sort();
+  if (hard.length || unc.length) {
+    lines.push('', '📝 <b>問題の見直し候補</b>');
+    hard.slice(0, 6).forEach(function (id) { lines.push('・' + wrongPeople[id] + '人がまちがえた：' + qLabel(id)); });
+    unc.slice(0, 6).forEach(function (id) { lines.push('・「分かりにくい」が押された：' + qLabel(id) + (unclear[id] > 1 ? '（' + unclear[id] + '人）' : '')); });
+  }
+  if (notes.length) {
+    lines.push('', '💬 <b>スタッフの声</b>');
+    notes.slice(0, 12).forEach(function (n) {
+      const ja = trainingFbJa_(n.text);
+      lines.push('・' + n.name + '（' + (NOTE[n.type] || n.type) + '）：' + E(n.text) + (ja && ja !== n.text ? '\n　（機械訳）' + E(ja) : ''));
+    });
+  }
+  return lines.join('\n');
+}
+
+/** その日の「毎日のひとこと」を、記録がある人に送る */
+function trainingFbSendDaily_(day, dryRun) {
+  const people = trainingPeople_(), by = trainingFbStats_(trainingFbRecords_([day])), Q = trainingFbQuestions_();
+  const out = [];
+  Object.keys(by).forEach(function (no) {
+    const p = people[no];
+    if (!p || !p.active) return;
+    const text = trainingFbDailyText_(by[no], Q);
+    if (!text) return;
+    const s = findStaffById(p.staffId);
+    if (!s || !/^\d+$/.test(String(s.chatId))) { Logger.log('— 毎日のひとこと：' + p.staffId + ' は送れません（Chat ID が無い）'); return; }
+    out.push({ staffId: p.staffId, text: text });
+    if (dryRun) return;
+    const res = sendMessage(BOT_TYPE.INTERNAL, s.chatId, text, { link_preview_options: { is_disabled: true } });
+    Logger.log((res && res.ok ? '📤 ' : '❌ ') + '毎日のひとこと：' + p.staffId);
+  });
+  return out;
+}
+
+/** 3日ごと：教える人へ（まちがえた所だけ）と、管理グループへ（ふりかえり） */
+function trainingFbSendReview_(now, dryRun) {
+  const days = trainingFbDays_(now, TRAINING_FB_REVIEW_DAYS_);
+  const people = trainingPeople_(), by = trainingFbStats_(trainingFbRecords_(days)), Q = trainingFbQuestions_();
+  const out = { teach: [], review: '' };
+  // 教える人へ：自分以外の人がまちがえた問題
+  Object.keys(people).forEach(function (tno) {
+    const t = people[tno];
+    if (!t.active || !t.teach) return;
+    const items = Object.keys(by).filter(function (no) { return no !== tno && people[no] && people[no].active; })
+      .sort(function (a, b) { return Number(a) - Number(b); })
+      .map(function (no) { const s = findStaffById(people[no].staffId); return { name: (s && (s.nameEn || s.nameJp)) || people[no].name, st: by[no], Q: Q }; });
+    const text = trainingFbTeachText_(items);
+    if (!text) return;
+    const ts = findStaffById(t.staffId);
+    if (!ts || !/^\d+$/.test(String(ts.chatId))) return;
+    out.teach.push({ staffId: t.staffId, text: text });
+    if (dryRun) return;
+    const res = sendMessage(BOT_TYPE.INTERNAL, ts.chatId, text, { link_preview_options: { is_disabled: true } });
+    Logger.log((res && res.ok ? '📤 ' : '❌ ') + '教える人へ：' + t.staffId);
+  });
+  // 管理グループへ
+  out.review = trainingFbReviewHtml_(days, people, by, Q);
+  if (!dryRun) {
+    const cfg = getConfig();
+    if (cfg.adminGroupId && cfg.adminDailyReportThreadId) {
+      const res = sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, out.review, { parse_mode: 'HTML', message_thread_id: Number(cfg.adminDailyReportThreadId), disable_web_page_preview: true });
+      Logger.log((res && res.ok ? '📤 ' : '❌ ') + '教育アプリのふりかえり（管理グループ）');
+    }
+  }
+  return out;
+}
+
+/** 1分トリガー（pollInternalBot）から毎分呼ばれる。時刻窓の外・スイッチが入っていない時は即 return */
+function maybeSendTrainingFeedback_() {
+  const now = new Date();
+  const hm = Utilities.formatDate(now, 'Asia/Tokyo', 'HH:mm');
+  if (hm < '21:00' || hm > '21:29') return;
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty(TRAINING_FB_ON_PROP_) !== '1') return;
+  const today = trainingFbDay_(now);
+  if (props.getProperty(TRAINING_FB_DAILY_PROP_) !== today) {
+    props.setProperty(TRAINING_FB_DAILY_PROP_, today);   // 送る前に印（多重送信の防止を優先）
+    trainingFbSendDaily_(today, false);
+  }
+  const last = String(props.getProperty(TRAINING_FB_REVIEW_PROP_) || '');
+  const lastMs = /^\d{4}-\d{2}-\d{2}$/.test(last) ? new Date(last + 'T12:00:00+07:00').getTime() : 0;
+  const todayMs = new Date(today + 'T12:00:00+07:00').getTime();
+  if (!lastMs || todayMs - lastMs >= TRAINING_FB_REVIEW_DAYS_ * TRAINING_FB_DAY_MS_) {
+    props.setProperty(TRAINING_FB_REVIEW_PROP_, today);
+    trainingFbSendReview_(now, false);
+  }
+}
+
+/** 始める（GAS エディタから実行）。次のふりかえりは3日後 */
+function trainingFeedbackOn() {
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty(TRAINING_FB_ON_PROP_, '1');
+  if (!props.getProperty(TRAINING_FB_REVIEW_PROP_)) props.setProperty(TRAINING_FB_REVIEW_PROP_, trainingFbDay_(new Date()));
+  Logger.log('📚 教育アプリの配信を始めました（毎日 21:00 JST・ふりかえりは ' + TRAINING_FB_REVIEW_DAYS_ + '日ごと）');
+}
+
+/** 止める（GAS エディタから実行） */
+function trainingFeedbackOff() {
+  PropertiesService.getScriptProperties().setProperty(TRAINING_FB_ON_PROP_, '0');
+  Logger.log('📚 教育アプリの配信を止めました');
+}
+
+/** 文面だけ見る（送らない）。今日の「毎日のひとこと」と、直近3日のふりかえりをログに出す */
+function trainingFeedbackPreview() {
+  const now = new Date();
+  const d = trainingFbSendDaily_(trainingFbDay_(now), true), r = trainingFbSendReview_(now, true);
+  d.forEach(function (x) { Logger.log('— 毎日のひとこと → ' + x.staffId + '\n' + x.text); });
+  r.teach.forEach(function (x) { Logger.log('— 教える人へ → ' + x.staffId + '\n' + x.text); });
+  Logger.log('— 管理グループへ\n' + r.review);
+  return { daily: d.length, teach: r.teach.length };
+}
