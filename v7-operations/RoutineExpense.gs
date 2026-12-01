@@ -2,8 +2,11 @@
  * RoutineExpense.gs — 月次ルーティン経費の自動計上
  *
  * 「ルーティン経費」シートの 計上方法=🤖自動 の行を、毎月1日に経費マスターへ自動転記する。
- * 対象: L列が🤖自動の行すべて（2026-11 時点で RT-001 ロン君給与・RT-002 家賃・RT-003 スターリンク・
- *       RT-004 Claudecode・RT-005 Higgsfield・RT-006 ナビン君給与〔2026-12〜〕）。🖐手動の行は対象外。
+ * 対象: L列が🤖自動の行すべて（どの行かはシートが決める。コードに ID は書かない）。
+ *       🖐手動・⏹終了 の行は対象外。
+ * 終了月（J列）: 「継続中」か空欄なら計上。年月が入っていて、計上する月がそれより後なら計上しない
+ *       （終了月と同じ月は計上する）。シートは「2026-11」と打つと日付に変えるので、日付でも文字でも読む
+ *       （2026-12-01、日付になっていた終了月を読めず、解約済みの RT-005 を計上した）。読めない値は計上しない。
  * 給与は「当月1日の計上＝前月分の給与（10日支給）」の数え方（例: RT-006-2026-12 がナビン君の11月分）。
  * 給与・家賃の ABA スクショが来ても新規行は足さず、自動計上行の備考に Trx.ID 等を追記する（二重計上防止）。
  *
@@ -13,6 +16,46 @@
 
 const ROUTINE_SHEET_ = 'ルーティン経費';
 
+/** L列（計上方法）が自動か。「🤖 自動」は true。「⏹ 終了（2026-11）」「🖐 手動」・空欄は false */
+function isRoutineAuto_(v) {
+  const s = String(v == null ? '' : v);
+  if (s.indexOf('自動') < 0) return false;
+  return !/終了|停止|中止|解約|手動/.test(s);
+}
+
+/**
+ * 月のセルを 'yyyy-MM' にする。読めなければ ''。
+ * シートが日付に変えた値（Date）は、シートのタイムゾーンで読む（別のタイムゾーンで読むと月が1つずれる）。
+ * 文字は 2026-11 / 2026-11-30 / 2026/11 / 2026年11月 を読む。
+ */
+function routineYm_(v, tz) {
+  if (Object.prototype.toString.call(v) === '[object Date]') {
+    return isNaN(v.getTime()) ? '' : Utilities.formatDate(v, tz, 'yyyy-MM');
+  }
+  const m = String(v == null ? '' : v).trim().match(/^(\d{4})\s*[-\/.年]\s*(\d{1,2})(?!\d)/);
+  if (!m) return '';
+  const mo = Number(m[2]);
+  if (mo < 1 || mo > 12) return '';
+  return m[1] + '-' + (mo < 10 ? '0' : '') + mo;
+}
+
+/**
+ * 終了月（J列）から、ym（'yyyy-MM'）の月を計上してよいかを決める。
+ * 'open' = 計上する（空欄・継続中・終了月が ym と同じか後）
+ * 'ended' = 計上しない（ym が終了月より後）
+ * 'unreadable' = 計上しない（何か入っているが年月として読めない。お金の話なので、読めないまま計上しない）
+ */
+function routineEndState_(endCell, ym, tz) {
+  const isDate = Object.prototype.toString.call(endCell) === '[object Date]';
+  if (!isDate) {
+    const s = String(endCell == null ? '' : endCell).trim();
+    if (!s || s === '継続中') return 'open';
+  }
+  const endYm = routineYm_(endCell, tz);
+  if (!endYm) return 'unreadable';
+  return ym > endYm ? 'ended' : 'open';
+}
+
 function autoPostRoutineExpenses() {
   const cfg = getConfig();
   const ss = SpreadsheetApp.openById(cfg.operationsSpreadsheetId);
@@ -21,6 +64,7 @@ function autoPostRoutineExpenses() {
   if (!rtSheet || !msSheet) { Logger.log('⚠️ routine: シート不足'); return 0; }
 
   const ym = Utilities.formatDate(new Date(), OPS_TZ, 'yyyy-MM');  // 例 2026-07
+  const sheetTz = ss.getSpreadsheetTimeZone() || OPS_TZ;           // シートの日付セルを読むタイムゾーン
   const firstOfMonth = ym + '-01';
 
   // 経費マスター 既存元ID（O列=15, データ4行目以降）
@@ -41,7 +85,7 @@ function autoPostRoutineExpenses() {
   defs.forEach(function(d, idx) {
     const id = String(d[0] || '').trim();                 // A: ID (RT-XXX)
     if (!/^RT-/.test(id)) return;                          // 定義行のみ
-    if (String(d[11] || '').indexOf('自動') < 0) return;  // L:計上方法 が 🤖自動 のみ
+    if (!isRoutineAuto_(d[11])) return;                    // L:計上方法 が 🤖自動 のみ
     const item = String(d[1] || '').trim();               // B: 項目
     const amount = Number(d[2]);                          // C: 金額
     if (!amount || amount <= 0) return;
@@ -49,12 +93,13 @@ function autoPostRoutineExpenses() {
     const category = String(d[5] || 'その他').trim();     // F: カテゴリ
     const payer = String(d[6] || '会社').trim();          // G: 負担先
     const payMethod = String(d[7] || '').trim();          // H: 支払方法
-    const endMonth = String(d[9] || '').trim();           // J: 終了月（継続中 or yyyy-mm）
 
-    // 終了月チェック（継続中以外で当月が終了月を超えていたら対象外）
-    if (endMonth && endMonth !== '継続中') {
-      const endYm = endMonth.length >= 7 ? endMonth.substring(0, 7) : endMonth;
-      if (ym > endYm) return;
+    // J: 終了月（継続中 or 年月。シートが日付に変えていても読む）。当月が終了月より後なら対象外
+    const endState = routineEndState_(d[9], ym, sheetTz);
+    if (endState === 'ended') return;
+    if (endState === 'unreadable') {
+      Logger.log('⚠️ routine 終了月が読めないので計上しない ' + id + ': ' + d[9]);
+      return;
     }
 
     const oid = id + '-' + ym;                            // 元ID: RT-XXX-YYYY-MM
