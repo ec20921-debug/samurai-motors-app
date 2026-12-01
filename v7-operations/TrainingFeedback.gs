@@ -6,7 +6,7 @@
  *   3日ごとは管理グループへ／ロン君には「間違えた部分のみ」／本人には点数を見せる
  *
  * 【送るもの】（どれも勤務Bot から・1分トリガー pollInternalBot → maybeSendTrainingFeedback_）
- *   1) 毎日のひとこと（本人の Telegram へ・クメール語）… その日に記録がある人だけ。分数・正解の数・見直す問題（2問まで）・本番テストの結果
+ *   1) 毎日のひとこと（本人の Telegram へ・クメール語）… 【ふだんは切】結果はアプリの中に出す方針（2026-12-01 Daisuke）。TRAINING_FB_DAILY_ON が '1' のときだけ。その日に記録がある人だけ。分数・正解の数・見直す問題（2問まで）・本番テストの結果
  *   2) 教える人へ（3日ごと・クメール語）… 「人」タブの「教える人」が TRUE の人へ。ほかの人がまちがえた問題と正しい答えだけ（点数は入れない）
  *   3) 3日ごとのふりかえり（管理グループの日報トピックへ・日本語）… 人ごとのまとめ・見直したい問題・スタッフが書いた文（機械訳つき）
  *
@@ -19,6 +19,7 @@
  */
 
 const TRAINING_FB_ON_PROP_ = 'TRAINING_FEEDBACK_ON';
+const TRAINING_FB_DAILY_ON_PROP_ = 'TRAINING_FB_DAILY_ON';   // '1' のときだけ「毎日のひとこと」を送る（ふだんは切）
 const TRAINING_FB_DAILY_PROP_ = 'TRAINING_FB_LAST_DAILY';
 const TRAINING_FB_REVIEW_PROP_ = 'TRAINING_FB_LAST_REVIEW';
 const TRAINING_Q_SHEET_ = '問題';
@@ -286,7 +287,9 @@ function maybeSendTrainingFeedback_() {
   const props = PropertiesService.getScriptProperties();
   if (props.getProperty(TRAINING_FB_ON_PROP_) !== '1') return;
   const today = trainingFbDay_(now);
-  if (props.getProperty(TRAINING_FB_DAILY_PROP_) !== today) {
+  // 毎日のひとことは、ふだんは送らない（2026-12-01 Daisuke「アプリに出せばいいのでは」＝結果はアプリの中に出す方針）。
+  // 送りたいときだけ Script Property「TRAINING_FB_DAILY_ON」を '1' にする
+  if (props.getProperty(TRAINING_FB_DAILY_ON_PROP_) === '1' && props.getProperty(TRAINING_FB_DAILY_PROP_) !== today) {
     props.setProperty(TRAINING_FB_DAILY_PROP_, today);   // 送る前に印（多重送信の防止を優先）
     trainingFbSendDaily_(today, false);
   }

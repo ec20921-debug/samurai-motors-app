@@ -172,7 +172,10 @@ test('スイッチが 1 でなければ送らない・時刻窓の外は送ら�
 });
 
 test('同じ日に2回送らない・ふりかえりは3日あける（始めた日は送らない）', () => {
-  const a = makeCtx({ props: { TRAINING_FEEDBACK_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-07' }, now: '2026-12-09T21:00:00+09:00' });
+  const quiet = makeCtx({ props: { TRAINING_FEEDBACK_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-07' }, now: '2026-12-09T21:00:00+09:00' });
+  quiet.ctx.maybeSendTrainingFeedback_();
+  assert.equal(quiet.sent.length, 0, '毎日のひとことは、TRAINING_FB_DAILY_ON が 1 でなければ送らない');
+  const a = makeCtx({ props: { TRAINING_FEEDBACK_ON: '1', TRAINING_FB_DAILY_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-07' }, now: '2026-12-09T21:00:00+09:00' });
   a.ctx.maybeSendTrainingFeedback_();
   assert.deepEqual(a.sent.map((s) => s.chatId).sort(), ['222', '333'], '12/9 は毎日のひとことだけ（ふりかえりは 12/10）');
   a.state.now = new Date('2026-12-09T21:01:00+09:00');
