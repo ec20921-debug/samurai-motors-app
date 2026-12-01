@@ -106,6 +106,34 @@ test('保存が失敗した時も「送る」をもう一度押せる', async ()
   assert.equal(c.log.fail, 1, '上限の処理は重ねて動かない');
 });
 
+// 2026-12-01: 終了の送信の様子（v2記録の end.send）
+test('終了に、作業後の写真ごとの送信の様子が付く', () => {
+  const c = vm.createContext({ navigator: { onLine: true, connection: { effectiveType: '4g' } } });
+  vm.runInContext(fn('endSendLog'), c);
+  const longErr = 'The operation was aborted. ' + 'x'.repeat(100);
+  const box = [
+    { client_id: 'p-F', kind: 'job_photo', status: 'sent', created_at: '2026-12-01T10:55:30.000Z', sent_at: '2026-12-01T11:07:01.000Z', attempts: 4, pfails: 3, last_error: longErr },
+    { client_id: 'p-B', kind: 'job_photo', status: 'sent', created_at: '2026-12-01T10:55:40.000Z', sent_at: '2026-12-01T10:55:44.000Z', attempts: 1 }
+  ];
+  const log = JSON.parse(JSON.stringify(c.endSendLog(box, [{ slot: 'F', cid: 'p-F' }, { slot: 'B', cid: 'p-B' }, { slot: 'L', cid: 'gone' }])));
+  assert.ok(!isNaN(Date.parse(log.saved_at)));
+  assert.equal(log.online, true);
+  assert.equal(log.net, '4g');
+  assert.deepEqual(log.photos[0], { slot: 'F', st: 'sent', q: '2026-12-01T10:55:30.000Z', s: '2026-12-01T11:07:01.000Z', n: 4, pf: 3, e: longErr.slice(0, 60) });
+  assert.deepEqual(log.photos[1], { slot: 'B', st: 'sent', q: '2026-12-01T10:55:40.000Z', s: '2026-12-01T10:55:44.000Z', n: 1, pf: 0, e: '' });
+  assert.deepEqual(log.photos[2], { slot: 'L', st: '', q: '', s: '', n: 0, pf: 0, e: '' }, '箱に無い写真も枠だけ残す');
+  assert.match(HTML, /p\.v2\.send = endSendLog\(box, ps\.deps\);/);
+});
+
+test('電波の情報が取れない端末でも落ちない', () => {
+  const c = vm.createContext({});
+  vm.runInContext(fn('endSendLog'), c);
+  const log = c.endSendLog(null, null);
+  assert.equal(log.online, true);
+  assert.equal(log.net, '');
+  assert.equal(log.photos.length, 0);
+});
+
 test('下書きを読み戻す時に sending を持ち越さない', () => {
   const at = HTML.indexOf('S.cur = r[3];');
   assert.ok(at >= 0);

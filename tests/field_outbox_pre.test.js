@@ -105,6 +105,33 @@ test('写真を先に送り、開始は写真の file_id を付けた軽い送�
   assert.ok(all.filter((r) => r.kind === 'job_photo').every((r) => !r.payload.photoBase64), '送り終えた写真は端末から消して軽くする');
 });
 
+// 2026-12-01: 終了が遅れて届いた理由を、あとからシート（v2記録の end.send_try）で追えるように
+test('終了の送信には「何回目か・箱に入れた時刻・前回のエラー」が付く（元の記録は書き換えない）', async () => {
+  let endOk = false;
+  const { Outbox, posts } = loadOutbox((body) => { if (body.action === 'job_end' && !endOk) throw new Error('offline'); return okServer(body); });
+  await Outbox.start({ url: 'https://gas.example/exec', appVersion: 'field-test' });
+  await Outbox.enqueue('job_start', startRec());
+  await Outbox.enqueue('job_end', { client_id: 'end-9', job_client_id: JOB, afterPhotos: [], v2: { payment_type: 'shop' } });
+  await flushAll(Outbox, 2);
+  endOk = true;
+  await Outbox.retryAll();
+  await flushAll(Outbox);
+  const ends = posts.filter((p) => p.kind === 'job_end');
+  assert.ok(ends.length >= 2, '1回失敗して送り直している');
+  assert.equal(ends[0].body.v2.send_try.n, 1);
+  assert.equal(ends[0].body.v2.send_try.e, '');
+  const last = ends[ends.length - 1].body.v2;
+  assert.equal(last.send_try.n, ends.length);
+  assert.match(last.send_try.e, /offline/);
+  assert.ok(last.send_try.q, '箱に入れた時刻');
+  assert.equal(last.send_try.miss, 0);
+  assert.equal(last.payment_type, 'shop', '元の v2 はそのまま');
+  const rec = (await Outbox.all()).filter((r) => r.kind === 'job_end')[0];
+  assert.equal(rec.payload.v2.send_try, undefined, '端末の記録そのものには足さない');
+  const start = posts.filter((p) => p.kind === 'job_start')[0];
+  assert.equal(start.body.v2.send_try, undefined, '開始には付けない');
+});
+
 test('写真が送っている途中の間、開始は待つ（順番を守る）', async () => {
   let photoOk = false;
   const { Outbox, posts } = loadOutbox((body) => { if (body.action === 'job_photo' && !photoOk) throw new Error('offline'); return okServer(body); });

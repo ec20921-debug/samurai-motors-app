@@ -54,6 +54,13 @@ function pollTelegramUpdates() {
     Logger.log('⚠️ pollTelegramUpdates → processTelegramQueue error: ' + err);
   }
 
+  // 2026-12-01: 作業後の写真が届いたのに終了が届かない作業を、管理グループへ知らせる（JobEndWatch.gs）
+  try {
+    if (typeof jobEndWatch_ === 'function') jobEndWatch_();
+  } catch (err) {
+    Logger.log('⚠️ jobEndWatch_ error: ' + err);
+  }
+
   // 2026-11-09: 受付の health（1時間に1回）。外への通信なので、ふだんの受け取りと処理の後に回す
   try {
     if (typeof tgRelayPingWatch_ === 'function') tgRelayPingWatch_();

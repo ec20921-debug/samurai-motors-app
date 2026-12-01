@@ -352,7 +352,7 @@ body.test .bar::before{content:"🧪 TEST";position:absolute;right:12px;top:-30p
 // ═══════════════════════════════════════════════════════════════
 //  設定
 // ═══════════════════════════════════════════════════════════════
-var APP_VERSION = 'field-20261201-201354';   // stamp_build.py が同期時に書き換える
+var APP_VERSION = 'field-20261201-203022';   // stamp_build.py が同期時に書き換える
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbwV8eVN6KJvfMnQLkNmbOqYsjpvQSJTCqk40kfyMFzRjxFItJ8-4VxOV4U9MojLH4U/exec';
 var OLD_APP_URL = '../job-manager.html';
 // 勤怠・経費・（今後）営業は勤務Bot側の GAS（v7-operations）。日報はこのアプリでは扱わない（2026-10-24 別管理）
@@ -902,6 +902,22 @@ function applyShopAmount(c) {
 }
 function canSavePay(c) { return !!c.pay && c.pay !== 'cash' && !(isShopPay(c.pay) && !c.shop) && (c.pay === 'free' || (Number(c.amount) > 0 && Number(c.amount) <= 2000)); }   // 無料以外は金額が要る
 function queueEnd(c) { return boxList().then(function (box) { return queueEndWith(c, box); }); }
+// 終了の送信の様子（v2記録の end.send に残る・2026-12-01 LEXUS RX350 の終了が遅れて届いたが、理由をシートから追えなかった）
+//   saved_at = 保存・送るを押した時刻／online・net = その時の電波の様子（分かる端末だけ）
+//   photos = 作業後の写真ごと（保存・送るを押した時点の様子）: q 箱に入れた時刻・s 届いた時刻・n 試した回数・pf 失敗の回数・e 最後のエラー
+//   押した後の送り直しは outbox.js が送るたびに付ける end.send_try（何回目・前回のエラー・届いていない写真の枚数）で追う
+//   個人の情報は入れない。サーバーは知らない項目をそのまま残すだけ
+function endSendLog(box, deps) {
+  var byId = {}, nav = (typeof navigator !== 'undefined' && navigator) || {}, conn = nav.connection || {};
+  (box || []).forEach(function (r) { byId[r.client_id] = r; });
+  return {
+    saved_at: new Date().toISOString(), online: nav.onLine !== false, net: String(conn.effectiveType || '').slice(0, 8),
+    photos: (deps || []).slice(0, 12).map(function (d) {
+      var r = byId[d.cid] || {};
+      return { slot: d.slot, st: String(r.status || ''), q: r.created_at || '', s: r.sent_at || '', n: r.attempts || 0, pf: r.pfails || 0, e: String(r.last_error || '').slice(0, 60) };
+    })
+  };
+}
 function queueEndWith(c, box) {
   var shots = shotsFor(c.job, 'after'), ps = photoSplit(c, box), pc = c.pc || {};
   shots.forEach(function (s) { ps.add(c.photos[s.id], s.id.replace('after_', ''), pc[s.id]); });
@@ -918,6 +934,7 @@ function queueEndWith(c, box) {
            pause_sec: Math.round(pauseSec(c)), pauses: c.pauses || [],   // 中断（2026-11-29）。duration_sec は中断を引いた後
            residence_id: !c.job.bookingId ? (c.job.resId || '') : '', residence_who: !c.job.bookingId ? (c.job.resWho || '') : '' };   // 開始の記録が無い時の控え（2026-10-31）
   if (c.mode === 'shop') { p.v2.mode = 'shop'; p.v2.price_mode = 'agreed'; p.v2.agreed_price = sjNum(c.price); p.v2.guide_price = sjGuide(c.job, c.who, c.rate); p.v2.new_shop_name = c.newShop ? c.shopName : ''; }
+  p.v2.send = endSendLog(box, ps.deps);   // 終了が遅れた時に、あとからシートで理由を追えるように（2026-12-01）
   // 先に下書きへ endCid を保存（送信待ち箱に入れた後に落ちても、同じ client_id で上書きされるだけ）
   //   下書きの保存に失敗しても、記録そのものは箱に入れる（endCid は画面の中に残っている・2026-11-09）
   return Outbox.kvSet('draft', c).catch(function () {}).then(function () { return Outbox.enqueue('job_end', p, ps.deps.length ? { deps: ps.deps } : null); });

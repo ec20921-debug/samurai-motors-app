@@ -233,6 +233,15 @@
   function offline() { try { return global.navigator && global.navigator.onLine === false; } catch (e) { return false; } }
   function postOnce(rec, extra) {
     var body = Object.assign({}, rec.payload, extra || {}, { action: rec.kind, sent_at: new Date().toISOString(), app_version: cfg.appVersion });
+    // 終了の送信の様子を v2記録に残す（2026-12-01 終了が遅れて届いた理由をシートから追えなかった）。
+    //   n = 何回目の送信か・q = 箱に入れた時刻・e = 前回のエラー・miss = この送信の時点でまだ届いていない写真の枚数。
+    //   サーバーは v2 をそのまま残すだけ（元の payload は書き換えない）
+    if (rec.kind === 'job_end' && body.v2 && typeof body.v2 === 'object') {
+      rec.posts = (rec.posts || 0) + 1;
+      var refs = (extra && extra.photo_refs) || [];
+      body.v2 = Object.assign({}, body.v2, { send_try: { n: rec.posts, q: rec.created_at || '', e: String(rec.last_error || '').slice(0, 60),
+        miss: refs.filter(function (p) { return !p.file_id; }).length } });
+    }
     var text = JSON.stringify(body);
     // 小さい送信（知らせ・写真なしの開始と終了）は keepalive: 画面を消したりアプリを裏に回しても、出した送信は最後まで届きやすい。
     //   keepalive で一度失敗した記録は、次からふつうの送信に戻す（keepalive が使えない環境で止まらないように）
