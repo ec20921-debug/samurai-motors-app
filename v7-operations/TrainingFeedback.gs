@@ -347,6 +347,14 @@ function trainingFeedbackOff() {
   Logger.log('📚 教育アプリの配信を止めました');
 }
 
+/** 機械訳が本番で動くかを見る（送らない・GAS エディタから実行） */
+function trainingFeedbackTranslateTest() {
+  const src = 'ONR 256 ប្រើសម្រាប់អ្វី? ខ្ញុំចង់ដឹងពីរបៀបសម្អាតកញ្ចក់។';
+  const ja = trainingFbJa_(src);
+  Logger.log('🈯 機械訳の試し：' + (ja ? ja : '（訳せませんでした）'));
+  return ja;
+}
+
 /** 文面だけ見る（送らない）。今日の「毎日のひとこと」と、直近3日のふりかえりをログに出す */
 function trainingFeedbackPreview() {
   const now = new Date();
