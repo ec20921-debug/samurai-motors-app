@@ -467,6 +467,10 @@ function doPost(e) {
       case 'portal_today':
         return jsonOut(portalToday_(body));
 
+      // ── スタッフ名鑑の「学習」（TrainingFeedback.gs・2026-12-01）── 教育アプリの進み具合。名鑑のログインで役割を確かめる（全部・経営だけ）
+      case 'training_progress':
+        return jsonOut(trainingProgress_(body));
+
       // ── おそうじアプリの写真（OsoujiRelay.gs・2026-11-21）──
       // ログインなしの公開ページから届く。認めたスマホ（「おそうじ端末」タブで名前を書いた行）の分だけ通す
       case 'training_log':

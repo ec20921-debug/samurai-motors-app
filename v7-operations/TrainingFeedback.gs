@@ -13,7 +13,7 @@
  * 【止め方・始め方】 Script Property「TRAINING_FEEDBACK_ON」が '1' のときだけ送る。
  *   始める＝trainingFeedbackOn を実行（次のふりかえりは3日後）／止める＝trainingFeedbackOff を実行／文面だけ見る＝trainingFeedbackPreview（送らない）
  *
- * 【時刻】 毎日 21:00〜21:29 JST（＝プノンペン 19:00〜）。日付はプノンペンの日付で数える
+ * 【時刻】 毎朝 9:00〜9:29 JST（＝プノンペン 7時）に、前の日までの分を送る（スタッフは夜に社宅で学ぶため）。日付はプノンペンの日付で数える
  * 【問題の文】 記録のシートの「問題」タブ（ID・単元・問題〈日本語／クメール語〉・正しい答え〈日本語／クメール語〉）。アプリの版が変わったら入れ直す
  * 【クメール語】 送信文の決まり文句は Panha 校閲済み（2026-12-01）。問題と答えの文はアプリの中の文をそのまま出す
  */
@@ -218,7 +218,9 @@ function trainingFbReviewHtml_(days, people, by, Q) {
     hard.slice(0, 6).forEach(function (id) { lines.push('・' + wrongPeople[id] + '人がまちがえた：' + qLabel(id)); });
     unc.slice(0, 6).forEach(function (id) { lines.push('・「分かりにくい」が押された：' + qLabel(id) + (unclear[id] > 1 ? '（' + unclear[id] + '人）' : '')); });
   }
-  if (notes.length) lines.push('', '💬 スタッフが書いた文：' + notes.length + '件（その日のうちに、このトピックへ日本語の訳つきで届いています）');
+  const unknownIds = Object.keys(wrongPeople).concat(unc).filter(function (id, i, a) { return !Q[id] && a.indexOf(id) === i; });
+  if (unknownIds.length) lines.push('', '⚠️ 「問題」タブに無い問題の番号：' + unknownIds.slice(0, 10).map(E).join('、') + '（アプリの版が変わったら「問題」タブを入れ直す。教える人への文には出ていません）');
+  if (notes.length) lines.push('', '💬 スタッフが書いた文：' + notes.length + '件（次の日の朝に、このトピックへ日本語の訳つきで届いています）');
   return lines.join('\n');
 }
 
@@ -231,6 +233,9 @@ function trainingFbNotesHtml_(day, people, by) {
   const lines = [];
   Object.keys(by).sort(function (a, b) { return Number(a) - Number(b); }).forEach(function (no) {
     if (!people[no] || !people[no].active) return;
+    by[no].exams.forEach(function (ref) {
+      lines.push('', '🎓 本番テスト｜<b>' + E(people[no].name || ('番号' + no)) + '</b>：' + E(ref));
+    });
     by[no].notes.slice(0, 10).forEach(function (n) {
       const ja = trainingFbJa_(n.text);
       lines.push('', (NOTE[n.type] || E(n.type)) + '｜<b>' + E(people[no].name || ('番号' + no)) + '</b>');
@@ -239,7 +244,7 @@ function trainingFbNotesHtml_(day, people, by) {
     });
   });
   if (!lines.length) return '';
-  return ['💬 <b>教育アプリ — スタッフの声</b>（' + Number(day.substring(5, 7)) + '/' + Number(day.substring(8, 10)) + '）'].concat(lines, ['', '※ 訳は機械訳です。大事な所は原文で確かめてください。']).join('\n');
+  return ['💬 <b>教育アプリ — スタッフの声・本番テスト</b>（' + Number(day.substring(5, 7)) + '/' + Number(day.substring(8, 10)) + '）'].concat(lines, ['', '※ 訳は機械訳です。大事な所は原文で確かめてください。']).join('\n');
 }
 
 function trainingFbSendNotes_(day, dryRun) {
@@ -308,11 +313,14 @@ function trainingFbSendReview_(now, dryRun) {
 
 /** 1分トリガー（pollInternalBot）から毎分呼ばれる。時刻窓の外・スイッチが入っていない時は即 return */
 function maybeSendTrainingFeedback_() {
-  const now = new Date();
-  const hm = Utilities.formatDate(now, 'Asia/Tokyo', 'HH:mm');
-  if (hm < '21:00' || hm > '21:29') return;
+  // 朝 9:00〜9:29 JST（プノンペン 7時）に「きのうまで」の分を送る（2026-12-01 第三者の検証）。
+  // スタッフは夜に社宅で学ぶ。夜 19時に「今日」の分を送る作りだと、そのあとに学んだ分と書いた文が、どの回にも入らなかった
+  const real = new Date();
+  const hm = Utilities.formatDate(real, 'Asia/Tokyo', 'HH:mm');
+  if (hm < '09:00' || hm > '09:29') return;
   const props = PropertiesService.getScriptProperties();
   if (props.getProperty(TRAINING_FB_ON_PROP_) !== '1') return;
+  const now = new Date(real.getTime() - TRAINING_FB_DAY_MS_);   // 以下の「today」は、きのう（プノンペンの日付）
   const today = trainingFbDay_(now);
   // 毎日のひとことは、ふだんは送らない（2026-12-01 Daisuke「アプリに出せばいいのでは」＝結果はアプリの中に出す方針）。
   // 送りたいときだけ Script Property「TRAINING_FB_DAILY_ON」を '1' にする
@@ -337,8 +345,9 @@ function maybeSendTrainingFeedback_() {
 function trainingFeedbackOn() {
   const props = PropertiesService.getScriptProperties();
   props.setProperty(TRAINING_FB_ON_PROP_, '1');
-  if (!props.getProperty(TRAINING_FB_REVIEW_PROP_)) props.setProperty(TRAINING_FB_REVIEW_PROP_, trainingFbDay_(new Date()));
-  Logger.log('📚 教育アプリの配信を始めました（毎日 21:00 JST・ふりかえりは ' + TRAINING_FB_REVIEW_DAYS_ + '日ごと）');
+  // 始めた日の前の日を「最後に送った日」にする → 始めた日・次の日・その次の日の3日ぶんが、3日後の朝に届く（始めた日も入る）
+  if (!props.getProperty(TRAINING_FB_REVIEW_PROP_)) props.setProperty(TRAINING_FB_REVIEW_PROP_, trainingFbDay_(new Date(Date.now() - TRAINING_FB_DAY_MS_)));
+  Logger.log('📚 教育アプリの配信を始めました（毎朝 9:00 JST に前の日までの分・ふりかえりは ' + TRAINING_FB_REVIEW_DAYS_ + '日ごと）');
 }
 
 /** 止める（GAS エディタから実行） */
@@ -364,4 +373,117 @@ function trainingFeedbackPreview() {
   Logger.log('— 管理グループへ\n' + r.review);
   Logger.log('— 管理グループへ（今日のスタッフの声）\n' + (trainingFbSendNotes_(trainingFbDay_(now), true) || '（今日は無し）'));
   return { daily: d.length, teach: r.teach.length };
+}
+
+// ================================================================
+// スタッフ名鑑の「学習」（2026-12-01 Daisuke「勉強の履歴や達成レベルはスタッフ名鑑見ればパッとわかるように」）
+//   名鑑（samurai-staff-app）→ POST { action:'training_progress', token, apikey } → 人ごとの進み具合
+//   見られるのは、名鑑のログインの役割が admin（全部）か exec（経営）の人だけ。現場スタッフ・member には返さない
+//   数え方：基本の問題＝「問題」タブの単元が BASIC・SAFE・ASSIST・CARE・WASH（S○・WR○）。その問題の「いちばん新しい答え」が正解なら「できた」
+// ================================================================
+const TRAINING_PROGRESS_TTL_ = 180;
+const TRAINING_PROGRESS_DAYS_ = 14;
+
+/** 単元の名前 → 名鑑に出すまとまり（基本か・どの見出しか） */
+function trainingUnitGroup_(unit) {
+  const u = String(unit || '').toUpperCase();
+  if (u === 'BASIC') return { core: true, label: 'BASIC（最初に覚えること）' };
+  if (u === 'SAFE') return { core: true, label: '安全と判定' };
+  if (u === 'ASSIST') return { core: true, label: 'アシスタントの仕事' };
+  if (u === 'CARE') return { core: true, label: '道具の手入れ' };
+  if (/^(S\d|WR)/.test(u)) return { core: true, label: 'SAMURAI WASH' };
+  return { core: false, label: '手伝うサービス（GLASS〜REPAIR）' };
+}
+
+/** 記録のシート全部 → 人ごとの進み具合（番号をキーに） */
+function trainingProgressBuild_(now) {
+  const people = trainingPeople_(), Q = trainingFbQuestions_();
+  const days = trainingFbDays_(now, TRAINING_PROGRESS_DAYS_), dayIx = {};
+  days.forEach(function (d, i) { dayIx[d] = i; });
+  const week = {};
+  days.slice(-7).forEach(function (d) { week[d] = true; });
+  const by = {};
+  const sheet = trainingSs_().getSheetByName(TRAINING_REC_SHEET_);
+  const last = sheet ? sheet.getLastRow() : 0;
+  const vals = last >= 2 ? sheet.getRange(2, 1, last - 1, TRAINING_REC_HEADERS_.length).getValues() : [];
+  for (let i = 0; i < vals.length; i++) {
+    const r = vals[i], no = String(r[1]).trim(), type = String(r[3]).trim(), ref = String(r[4]);
+    if (!people[no]) continue;
+    const st = by[no] || (by[no] = { minutesTotal: 0, minutes7: 0, mins: days.map(function () { return 0; }), active: days.map(function () { return false; }),
+      answered: 0, correct: 0, latest: {}, latestAt: {}, stamps: 0, exam: '', examOther: '', lastDay: '', firstDay: '', notes: 0 });
+    const day = trainingFbRowDay_(r[0], r[5]);
+    if (day) {
+      if (!st.firstDay || day < st.firstDay) st.firstDay = day;
+      if (day > st.lastDay) st.lastDay = day;
+      if (dayIx[day] != null) st.active[dayIx[day]] = true;
+    }
+    if (type === 'view' && ref === 'TIME-1m') {
+      st.minutesTotal++;
+      if (week[day]) st.minutes7++;
+      if (dayIx[day] != null) st.mins[dayIx[day]]++;
+      continue;
+    }
+    const m = /^(retry_|exam_)?(correct|incorrect)$/.exec(type);
+    if (m) {
+      if (m[1] !== 'exam_') { st.answered++; if (m[2] === 'correct') st.correct++; }
+      // 「いちばん新しい答え」は、シートの並びではなく起きた時刻で決める（電波が無い間の記録は、あとからまとめて届く）
+      const a = r[5] instanceof Date ? r[5] : new Date(String(r[5])), rc = r[0] instanceof Date ? r[0] : new Date(String(r[0]).replace(' ', 'T') + '+07:00');
+      const ms = !isNaN(a.getTime()) ? a.getTime() : !isNaN(rc.getTime()) ? rc.getTime() : i;
+      if (st.latestAt[ref] == null || ms >= st.latestAt[ref]) { st.latestAt[ref] = ms; st.latest[ref] = m[2] === 'correct'; }
+      continue;
+    }
+    if (type === 'exam_done') { if (/^NYUMON/i.test(ref)) st.exam = ref; else st.examOther = ref; continue; }
+    if (type === 'stamp') { st.stamps++; continue; }
+    if (type === 'idea' || type === 'question' || type === 'today') st.notes++;
+  }
+  const out = {};
+  Object.keys(people).forEach(function (no) {
+    const p = people[no], st = by[no];
+    if (!p.staffId) return;
+    const groups = {}, order = [];
+    let coreTotal = 0, coreOk = 0;
+    Object.keys(Q).forEach(function (id) {
+      const g = trainingUnitGroup_(Q[id].unit);
+      if (!groups[g.label]) { groups[g.label] = { label: g.label, core: g.core, ok: 0, total: 0 }; order.push(g.label); }
+      groups[g.label].total++;
+      const ok = !!(st && st.latest[id] === true);
+      if (ok) groups[g.label].ok++;
+      if (g.core) { coreTotal++; if (ok) coreOk++; }
+    });
+    const ex = st && st.exam ? trainingFbExam_(st.exam) : null;   // st.exam は NYUMON の本番テストだけ（DOJO の結果は入れない）
+    const started = !!(st && (st.minutesTotal || st.answered || st.lastDay));
+    const wrongNow = st ? Object.keys(st.latest).filter(function (id) { return st.latest[id] === false; }).sort().slice(0, 8)
+      .map(function (id) { return { id: id, jp: Q[id] ? Q[id].jp : '' }; }) : [];
+    out[p.staffId] = {
+      staffId: p.staffId, active: p.active, started: started,
+      level: ex && ex.known && ex.pass ? 'NYUMON 合格' : started ? '学習中' : 'まだ始めていない',
+      passed: !!(ex && ex.known && ex.pass),
+      percent: coreTotal ? Math.round(coreOk * 100 / coreTotal) : 0, coreOk: coreOk, coreTotal: coreTotal,
+      units: order.map(function (l) { return groups[l]; }).sort(function (a, b) { return (a.core === b.core) ? 0 : a.core ? -1 : 1; }),
+      exam: st ? st.exam : '', examOther: st ? st.examOther : '',
+      minutesTotal: st ? st.minutesTotal : 0, minutes7: st ? st.minutes7 : 0,
+      days14: st ? st.active.filter(function (x) { return x; }).length : 0,
+      mins: st ? st.mins : days.map(function () { return 0; }), activeDays: st ? st.active : days.map(function () { return false; }),
+      answered: st ? st.answered : 0, correct: st ? st.correct : 0, stamps: st ? st.stamps : 0, notes: st ? st.notes : 0,
+      firstDay: st ? st.firstDay : '', lastDay: st ? st.lastDay : '', wrongNow: wrongNow
+    };
+  });
+  return { days: days, people: out };
+}
+
+function trainingProgress_(body) {
+  try {
+    const role = portalRoleOf_(String((body && body.token) || ''), String((body && body.apikey) || ''));
+    if (role !== 'admin' && role !== 'exec') return { ok: false, error: 'FORBIDDEN' };
+    const cache = CacheService.getScriptCache();
+    const hit = cache.get('trn_progress');
+    if (hit) { try { return JSON.parse(hit); } catch (e) { /* 作り直す */ } }
+    const now = new Date(), b = trainingProgressBuild_(now);
+    const out = { ok: true, at: Utilities.formatDate(now, TRAINING_FB_TZ_, 'M/d H:mm'), days: b.days, people: b.people };
+    try { cache.put('trn_progress', JSON.stringify(out), TRAINING_PROGRESS_TTL_); } catch (e) { /* 大きすぎる時はキャッシュしない */ }
+    return out;
+  } catch (err) {
+    Logger.log('❌ 名鑑の学習: ' + String(err).substring(0, 200));
+    return { ok: false, error: 'SERVER' };
+  }
 }

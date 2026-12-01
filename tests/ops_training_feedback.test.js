@@ -82,6 +82,7 @@ function makeCtx(opts) {
     LanguageApp: { translate: (t) => '（訳）' + t.length + '字' },
     SpreadsheetApp: { openById: () => ({ getSheetByName: (n) => sheets[n] || null }) },
     findStaffById: (id) => staff[id] || null,
+    portalRoleOf_: () => opts.role || null,
     getConfig: () => ({ adminGroupId: '-100999', adminDailyReportThreadId: '77' }),
     sendMessage: (bot, chatId, text, o) => { sent.push({ bot, chatId, text, o }); return { ok: true }; }
   };
@@ -177,34 +178,39 @@ test('スイッチが 1 でなければ送らない・時刻窓の外は送ら�
   const off = makeCtx();
   off.ctx.maybeSendTrainingFeedback_();
   assert.equal(off.sent.length, 0);
-  const early = makeCtx({ props: { TRAINING_FEEDBACK_ON: '1' }, now: '2026-12-09T20:59:00+09:00' });
+  const early = makeCtx({ props: { TRAINING_FEEDBACK_ON: '1' }, now: '2026-12-10T08:59:00+09:00' });
   early.ctx.maybeSendTrainingFeedback_();
   assert.equal(early.sent.length, 0);
-  const late = makeCtx({ props: { TRAINING_FEEDBACK_ON: '1' }, now: '2026-12-09T21:30:00+09:00' });
+  const late = makeCtx({ props: { TRAINING_FEEDBACK_ON: '1' }, now: '2026-12-10T09:30:00+09:00' });
   late.ctx.maybeSendTrainingFeedback_();
   assert.equal(late.sent.length, 0);
 });
 
 test('同じ日に2回送らない・ふりかえりは3日あける（始めた日は送らない）', () => {
-  const quiet = makeCtx({ props: { TRAINING_FEEDBACK_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-07' }, now: '2026-12-09T21:00:00+09:00' });
+  const quiet = makeCtx({ props: { TRAINING_FEEDBACK_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-07' }, now: '2026-12-10T09:00:00+09:00' });
   quiet.ctx.maybeSendTrainingFeedback_();
   assert.deepEqual(quiet.sent.map((s) => s.chatId), ['-100999'], '毎日のひとことは送らない。その日のスタッフの声だけ管理グループへ');
-  const a = makeCtx({ props: { TRAINING_FEEDBACK_ON: '1', TRAINING_FB_DAILY_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-07' }, now: '2026-12-09T21:00:00+09:00' });
+  const a = makeCtx({ props: { TRAINING_FEEDBACK_ON: '1', TRAINING_FB_DAILY_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-07' }, now: '2026-12-10T09:00:00+09:00' });
   a.ctx.maybeSendTrainingFeedback_();
-  assert.deepEqual(a.sent.map((s) => s.chatId).sort(), ['-100999', '222', '333'], '12/9 は毎日のひとことと、その日のスタッフの声（ふりかえりは 12/10）');
+  assert.deepEqual(a.sent.map((s) => s.chatId).sort(), ['-100999', '222', '333'], '12/10 の朝は、12/9 の毎日のひとことと声（ふりかえりは 12/11 の朝）');
   assert.ok(!a.sent.find((s) => s.chatId === '-100999').text.includes('ふりかえり'));
-  a.state.now = new Date('2026-12-09T21:01:00+09:00');
+  a.state.now = new Date('2026-12-10T09:01:00+09:00');
   a.ctx.maybeSendTrainingFeedback_();
   assert.equal(a.sent.length, 3, '次の1分でもう一度は送らない');
   a.sent.length = 0;
-  a.state.now = new Date('2026-12-10T21:00:00+09:00');
+  a.state.now = new Date('2026-12-11T09:00:00+09:00');
   a.ctx.maybeSendTrainingFeedback_();
-  assert.ok(a.sent.some((s) => s.chatId === '-100999'), '12/10 にふりかえり');
+  assert.ok(a.sent.some((s) => s.chatId === '-100999' && s.text.includes('（12/8〜12/10）')), '12/11 の朝に、12/8〜12/10 のふりかえり');
   assert.equal(a.props.TRAINING_FB_LAST_REVIEW, '2026-12-10');
   const b = makeCtx({ now: '2026-12-07T10:00:00+09:00' });
   b.ctx.trainingFeedbackOn();
   assert.equal(b.props.TRAINING_FEEDBACK_ON, '1');
-  assert.equal(b.props.TRAINING_FB_LAST_REVIEW, '2026-12-07');
+  assert.equal(b.props.TRAINING_FB_LAST_REVIEW, '2026-12-06', '始めた日（12/7）もふくめた3日ぶんが、12/10 の朝に届く');
+  b.props.TRAINING_FB_DAILY_ON = '0';
+  for (const d of ['08', '09']) { b.state.now = new Date('2026-12-' + d + 'T09:00:00+09:00'); b.ctx.maybeSendTrainingFeedback_(); }
+  assert.ok(!b.sent.some((s) => s.text.includes('ふりかえり')), '12/8・12/9 の朝はふりかえりを送らない');
+  b.state.now = new Date('2026-12-10T09:00:00+09:00'); b.ctx.maybeSendTrainingFeedback_();
+  assert.ok(b.sent.some((s) => s.text.includes('（12/7〜12/9）')), '12/10 の朝に 12/7〜12/9');
 });
 
 test('文面だけ見る（trainingFeedbackPreview）は何も送らない', () => {
@@ -213,6 +219,38 @@ test('文面だけ見る（trainingFeedbackPreview）は何も送らない', () 
   assert.equal(sent.length, 0);
   assert.equal(r.daily, 2);
   assert.ok(logs.some((l) => l.includes('管理グループへ')));
+});
+
+test('名鑑の学習：全部・経営の役割にだけ返す（member・ログインなしには返さない）', () => {
+  for (const role of ['member', 'staff', '', null]) {
+    const { ctx } = makeCtx({ role });
+    assert.deepEqual(JSON.parse(JSON.stringify(ctx.trainingProgress_({ token: 't', apikey: 'k' }))), { ok: false, error: 'FORBIDDEN' });
+  }
+  for (const role of ['admin', 'exec']) assert.equal(makeCtx({ role }).ctx.trainingProgress_({ token: 't', apikey: 'k' }).ok, true);
+});
+
+test('名鑑の学習：人ごとの達成レベル・できた問題（いちばん新しい答え）・14日の学習・今まちがえている問題', () => {
+  const { ctx } = makeCtx({ role: 'admin' });
+  const r = JSON.parse(JSON.stringify(ctx.trainingProgress_({ token: 't', apikey: 'k' })));
+  assert.equal(r.days.length, 14);
+  assert.equal(r.days[13], '2026-12-09');
+  const n = r.people['STAFF-006'], t = r.people['STAFF-008'], ron = r.people['STAFF-001'];
+  assert.equal(n.level, '学習中');
+  assert.equal(n.coreTotal, 4);
+  assert.equal(n.coreOk, 3, 'Q-BASIC-1・Q-S5-1 は正解、Q-S2-1 は 12/9 に正解し直した、Q-S6-1 はまちがい');
+  assert.equal(n.percent, 75);
+  assert.deepEqual(n.wrongNow.map((x) => x.id), ['Q-S6-1']);
+  assert.equal(n.minutesTotal, 15);
+  assert.equal(n.days14, 3, '12/5・12/7・12/9');
+  assert.equal(n.lastDay, '2026-12-09');
+  assert.equal(n.stamps, 1);
+  assert.equal(n.notes, 1);
+  assert.equal(t.level, 'NYUMON 合格');
+  assert.equal(t.passed, true);
+  assert.equal(ron.level, 'まだ始めていない');
+  assert.equal(ron.percent, 0);
+  assert.ok(n.units.find((u) => u.label === 'SAMURAI WASH' && u.total === 3 && u.ok === 2));
+  assert.ok(!JSON.stringify(r).includes('ナビン'), '名前は返さない（名鑑の側でスタッフID とつなぐ）');
 });
 
 if (process.env.SAMPLE) {

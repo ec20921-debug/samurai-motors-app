@@ -294,3 +294,15 @@ test('自由な文（idea・question・today）は 500字まで・ほかの種�
   assert.equal(rows[6][4], "'=HYPERLINK(\"x\")");
   assert.equal(rows[7][4].length, 120, 'constructor のような名前でも長くならない');
 });
+
+test('版だけ聞く（check）：版が違っても中身は返さない・丸ごとの回数にも数えない・違う鍵には答えない', () => {
+  const { ctx } = makeCtx({ appHtml: APP_HTML });
+  const first = ctx.trainingApp_({ s: '2', k: keyOf('2') });
+  for (let i = 0; i < 60; i++) {
+    const r = plain(ctx.trainingApp_({ s: '2', k: keyOf('2'), have: 'old-version', check: true }));
+    assert.deepEqual(r, { ok: true, same: false, v: first.v });
+  }
+  assert.deepEqual(plain(ctx.trainingApp_({ s: '2', k: keyOf('2'), have: first.v, check: true })), { ok: true, same: true, v: first.v });
+  assert.equal(ctx.trainingApp_({ s: '2', k: keyOf('1'), check: true }).error, 'BAD_KEY');
+  assert.equal(typeof ctx.trainingApp_({ s: '2', k: keyOf('2'), have: 'old-version' }).html, 'string', 'check が無ければ今までどおり丸ごと返す');
+});

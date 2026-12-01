@@ -343,6 +343,9 @@ function trainingApp_(body) {
       try { cache.put('trn_app_v', v, TRAINING_APP_VER_TTL_); } catch (e) {}
     }
     if (typeof body.have === 'string' && body.have === v) return { ok: true, same: true, v: v };
+    // 版だけ聞く（2026-12-01）：入口は、覚えた分があるとき先に版だけ聞き、違うときだけ時間をかけて丸ごと受け取る。
+    // 前は「8秒で切って古い版を開く」作りで、3MB の受け取り（十数秒）が間に合わず、新しい版が端末に入らなかった
+    if (body.check === true) return { ok: true, same: false, v: v };
 
     // 丸ごと返す回数をしぼる（鍵を持つ人が何度も取りに来ても、ほかの機能を止めない）
     const hk = 'trn_app_n_' + no + '_' + Utilities.formatDate(new Date(), OPS_TZ, 'yyyyMMddHH');
