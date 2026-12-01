@@ -192,9 +192,11 @@ function handleAdminReply(msg) {
     ' from.id=' + (msg.from ? msg.from.id : '-') +
     ' type=' + (msg.text ? 'text' : (msg.photo ? 'photo' : (msg.document ? 'document' : 'other'))));
 
-  // トピック外（General）の投稿は無視
+  // トピック外（General）の投稿はお客様へ転送しない。
+  // 音声などお客様あての返事らしい投稿には「届いていない」と返す（2026-12-01 ロンさんの音声が General に落ちた件）
   if (!msg.message_thread_id) {
     Logger.log('⏭️ handleAdminReply: thread_id 無し（General投稿） → skip');
+    warnGeneralPostNotDelivered_(msg);
     return;
   }
 
@@ -227,6 +229,34 @@ function handleAdminReply(msg) {
     content: result.content,
     adminId: msg.from ? String(msg.from.id) : ''
   });
+}
+
+// General での警告の文面（クメール語は Panha ゲートが要るので英語＋日本語）
+const GENERAL_POST_WARNING_TEXT_ =
+  '⚠️ This was NOT sent to the customer.\n' +
+  'Messages in General do not reach customers. Tap the customer\'s name on the left, then send it again there.\n\n' +
+  '（General の投稿はお客様に届きません。左の列でお客様の名前を押してから、そこで送り直してください）';
+
+/**
+ * General に置かれた「お客様あての返事らしい投稿」に、届いていないことを返信で知らせる
+ *
+ * 対象は人（Bot 以外）の音声・ビデオメッセージ・音声ファイルだけ。
+ * 文字・写真は社内の連絡にも使うので、毎回の警告で埋もれないよう対象にしない。
+ */
+function warnGeneralPostNotDelivered_(msg) {
+  if (!msg || msg.message_thread_id) return;
+  if (msg.from && msg.from.is_bot) return;
+  if (!(msg.voice || msg.video_note || msg.audio)) return;
+
+  try {
+    const cfg = getConfig();
+    sendMessage(BOT_TYPE.BOOKING, cfg.adminGroupId, GENERAL_POST_WARNING_TEXT_, {
+      reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true }
+    });
+  } catch (err) {
+    // 警告が送れなくても、ほかの処理（キュー）は止めない
+    Logger.log('⚠️ warnGeneralPostNotDelivered_ 失敗: ' + err);
+  }
 }
 
 /**
