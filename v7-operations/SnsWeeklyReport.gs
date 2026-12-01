@@ -9,6 +9,9 @@
  * 【なぜ GAS から送るか】
  *   日報と同じ Bot・同じトピックに届けるため。Bot のトークンは Script Properties にだけあり、PC 側には置かない。
  *
+ * 【13_FB週次レポート】
+ *   月曜の Facebook 週次レポート（meta_insights.py）も同じ送り方で、時刻窓なし（入ったら次の1分で送る）。
+ *
  * 【止め方】
  *   D 列を「未送信」以外（例: 停止）にすれば送らない。
  */
@@ -29,9 +32,17 @@ function maybeSendSnsWeekly_() {
 }
 
 function sendPendingSnsWeekly_() {
+  sendPendingQueue_(SNS_WEEKLY_TAB_, 'SNS 週次レビュー');
+}
+
+/**
+ * GSS のキュー用タブ（A 識別 / B 本文〈Telegram HTML〉/ C 作成日時 / D 送信状態 / E 送信日時）から
+ * D が「未送信」の行を日報トピックへ送り、D を「送信済」にする（12_SNS週次・13_FB週次レポート 共通）
+ */
+function sendPendingQueue_(tabName, label) {
   const cfg = getConfig();
   if (!cfg.adminDailyReportThreadId) return;
-  const sh = SpreadsheetApp.openById(SNS_WEEKLY_SPREADSHEET_ID_).getSheetByName(SNS_WEEKLY_TAB_);
+  const sh = SpreadsheetApp.openById(SNS_WEEKLY_SPREADSHEET_ID_).getSheetByName(tabName);
   if (!sh) return;
   const last = sh.getLastRow();
   if (last < 2) return;
@@ -48,8 +59,18 @@ function sendPendingSnsWeekly_() {
     });
     const ok = res && res.ok;
     sh.getRange(rowNo, 4, 1, 2).setValues([[ok ? '送信済' : '送信失敗', Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd HH:mm')]]);
-    Logger.log((ok ? '📤 SNS 週次レビュー送信 ' : '❌ SNS 週次レビュー送信失敗 ') + r[0] + (ok ? '' : ' res=' + JSON.stringify(res)));
+    Logger.log((ok ? '📤 ' + label + '送信 ' : '❌ ' + label + '送信失敗 ') + r[0] + (ok ? '' : ' res=' + JSON.stringify(res)));
   });
+}
+
+// ---------------------------------------------------------------- Facebook 週次レポート（2026-12-01 Daisuke「管理グループの chat_id につないで」）
+// Day1 の tools/meta_insights.py --report --mail（毎週月曜の定期タスク）が、Gmail と同じ要約を
+// タブ「13_FB週次レポート」に「未送信」で1行入れる。ここでは時刻窓を設けず、次の1分トリガーで日報トピックへ送る。
+const FB_WEEKLY_TAB_ = '13_FB週次レポート';
+
+/** 1分トリガー（pollInternalBot）から毎分呼ばれる。未送信の行が無ければ何もしない */
+function maybeSendFbWeekly_() {
+  sendPendingQueue_(FB_WEEKLY_TAB_, 'FB 週次レポート');
 }
 
 /** 手動確認用: 時刻窓を無視して「未送信」の行を今すぐ送る */

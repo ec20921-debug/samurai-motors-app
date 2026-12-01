@@ -22,6 +22,8 @@ function pollInternalBot() {
   try { maybeSendFieldVoiceRelay_(); } catch (e) { Logger.log('❌ maybeSendFieldVoiceRelay_: ' + e); }
   // SNS 週次レビュー（GSS「12_SNS週次」の未送信行を 毎週金曜 20:00〜20:29 JST に日報トピックへ・SnsWeeklyReport.gs）
   try { maybeSendSnsWeekly_(); } catch (e) { Logger.log('❌ maybeSendSnsWeekly_: ' + e); }
+  // Facebook 週次レポート（GSS「13_FB週次レポート」の未送信行を、入った次の1分で日報トピックへ・SnsWeeklyReport.gs）
+  try { maybeSendFbWeekly_(); } catch (e) { Logger.log('❌ maybeSendFbWeekly_: ' + e); }
   // 週次売上レポート（毎週土曜 20:30〜20:59 JST・今週の売上とサービス明細＋先週比・WeeklySalesReport.gs）
   try { maybeSendWeeklySalesReport_(); } catch (e) { Logger.log('❌ maybeSendWeeklySalesReport_: ' + e); }
   // 月次売上レポート（毎月1日 09:00〜09:29 JST・先月の売上とサービス明細＋その前の月との比較・WeeklySalesReport.gs）
