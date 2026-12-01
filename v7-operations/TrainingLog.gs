@@ -389,3 +389,15 @@ function trainingAppWebTest() {
   Logger.log('🧪 training_app webtest: 正しい鍵=' + JSON.stringify(good) + ' ／ 違う鍵=' + JSON.stringify(bad));
   return { good: good, bad: bad };
 }
+
+/**
+ * GAS エディタから：リンクの送り先（公開した入口）を Script Property「TRAINING_APP_URL」に入れる（2026-12-01）
+ * 入れる値は下の定数だけ（鍵は入っていない）。ほかの Property は読まない・ログに出さない
+ */
+const TRAINING_APP_SHELL_URL_ = 'https://ec20921-debug.github.io/samurai-motors-miniapp/nyumon/';
+function trainingAppUrlSet() {
+  if (!/^https:\/\/[^\s#]+$/.test(TRAINING_APP_SHELL_URL_)) throw new Error('❌ 入口の URL の形がおかしい');
+  PropertiesService.getScriptProperties().setProperty(TRAINING_APP_URL_PROP_, TRAINING_APP_SHELL_URL_);
+  Logger.log('📚 TRAINING_APP_URL を入れました: ' + TRAINING_APP_SHELL_URL_);
+  return TRAINING_APP_SHELL_URL_;
+}
