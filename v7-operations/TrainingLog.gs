@@ -97,6 +97,9 @@ function trainingPeople_() {
   return out;
 }
 
+/** ref を 500字まで受ける種類（本人が書く自由な文）。ほかの種類は 120字 */
+const TRAINING_LONG_TYPES_ = { idea: true, question: true, today: true };
+
 /** 記録の中の文字を、シートで式として動かない短い文字にする（文字と数だけ受ける） */
 function trainingText_(v, max) {
   if (typeof v !== 'string' && typeof v !== 'number') return '';
@@ -149,7 +152,9 @@ function trainingLog_(body) {
       const e = events[i];
       if (!e || typeof e !== 'object' || Array.isArray(e)) { skipped++; continue; }
       if (e.s != null && String(e.s).trim() !== no) { skipped++; continue; }    // ほかの人の番号の記録は受けない
-      const ev = { type: trainingText_(e.type, 20), ref: trainingText_(e.ref, 120), at: trainingText_(e.at, 40) };
+      const type = trainingText_(e.type, 20);
+      // 本人が書く自由な文（アイデア・質問・今日のひと言）だけ 500字まで。ほかは 120字（2026-12-01）
+      const ev = { type: type, ref: trainingText_(e.ref, TRAINING_LONG_TYPES_[type] === true ? 500 : 120), at: trainingText_(e.at, 40) };
       if (!/^[a-z_]{2,20}$/.test(ev.type) || !ev.at) { skipped++; continue; }
       const id = trainingRecId_(no, ev);
       if (seen[id]) { dup++; continue; }

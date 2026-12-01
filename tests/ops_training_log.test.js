@@ -277,3 +277,20 @@ test('中身を読んでいる間にファイルが入れ替わっても、版�
   assert.equal(second.v, String(drive.updated) + '-' + drive.html.length);
   assert.equal(second.html, drive.html);
 });
+
+test('自由な文（idea・question・today）は 500字まで・ほかの種類は 120字まで・式は無害化', () => {
+  const { ctx, sheets } = makeCtx();
+  const long = 'ក'.repeat(600);
+  const r = plain(ctx.trainingLog_({ s: '2', k: keyOf('2'), events: [
+    { s: '2', type: 'idea', ref: long, at: 't1' }, { s: '2', type: 'question', ref: long, at: 't2' }, { s: '2', type: 'today', ref: long, at: 't3' },
+    { s: '2', type: 'view', ref: long, at: 't4' }, { s: '2', type: 'exam_done', ref: 'NYUMON-EXAM 18/20 pass', at: 't5' },
+    { s: '2', type: 'idea', ref: '=HYPERLINK("x")', at: 't6' }, { s: '2', type: 'constructor', ref: long, at: 't7' },
+  ] }));
+  assert.deepEqual(r, { ok: true, n: 7, dup: 0, skipped: 0 });
+  const rows = sheets['記録'].rows;
+  assert.deepEqual(rows.slice(1, 4).map((x) => x[4].length), [500, 500, 500]);
+  assert.equal(rows[4][4].length, 120);
+  assert.equal(rows[5][4], 'NYUMON-EXAM 18/20 pass');
+  assert.equal(rows[6][4], "'=HYPERLINK(\"x\")");
+  assert.equal(rows[7][4].length, 120, 'constructor のような名前でも長くならない');
+});
