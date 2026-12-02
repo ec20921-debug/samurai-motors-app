@@ -154,6 +154,8 @@ test('スタッフ一覧: 読めない時は通さない（管理グループは
 
 test('モード: 未設定は記録だけ・enforce で止める・設定が読めない時は止める側・操作ごとの先行 enforce', () => {
   assert.equal(makeCtx(BASE_PROPS).ctx.staffGateEnforced_('booking_today'), false);
+  // 車の候補一覧は、記録だけの設定（audit）でも常に止める（2026-12-02）
+  assert.equal(makeCtx(BASE_PROPS).ctx.staffGateEnforced_('field_plates'), true);
   assert.equal(makeCtx(Object.assign({}, BASE_PROPS, { TG_AUTH_MODE: ' Enforce ' })).ctx.staffGateEnforced_('booking_today'), true);
   const broken = makeCtx(BASE_PROPS);
   broken.opts.propsThrow = true;
