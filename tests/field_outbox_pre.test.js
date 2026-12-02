@@ -132,6 +132,27 @@ test('終了の送信には「何回目か・箱に入れた時刻・前回の�
   assert.equal(start.body.v2.send_try, undefined, '開始には付けない');
 });
 
+// 2026-12-02: 出勤・退勤も、何回目の送信で届いたかをサーバーに渡す（シートの「メモ」に残る）
+test('出勤・退勤の送信には「何回目か・前回のエラー」が付く（端末の記録は書き換えない）', async () => {
+  let ok = false;
+  const { Outbox, posts } = loadOutbox((body) => { if (body.action === 'punch_in' && !ok) throw new Error('offline'); return okServer(body); });
+  await Outbox.start({ url: 'https://gas.example/exec', appVersion: 'field-test' });
+  await Outbox.enqueue('punch_in', { client_id: 'pin-1', chatId: '111', at: '2026-12-02T01:50:00Z', gps: null });
+  await flushAll(Outbox, 2);
+  ok = true;
+  await Outbox.retryAll();
+  await flushAll(Outbox);
+  const ins = posts.filter((p) => p.kind === 'punch_in');
+  assert.ok(ins.length >= 2, '1回失敗して送り直している');
+  assert.equal(ins[0].body.send_try.n, 1);
+  assert.equal(ins[0].body.send_try.e, '');
+  const last = ins[ins.length - 1].body.send_try;
+  assert.equal(last.n, ins.length);
+  assert.match(last.e, /offline/);
+  const rec = (await Outbox.all()).filter((r) => r.kind === 'punch_in')[0];
+  assert.equal(rec.payload.send_try, undefined, '端末の記録そのものには足さない');
+});
+
 test('写真が送っている途中の間、開始は待つ（順番を守る）', async () => {
   let photoOk = false;
   const { Outbox, posts } = loadOutbox((body) => { if (body.action === 'job_photo' && !photoOk) throw new Error('offline'); return okServer(body); });

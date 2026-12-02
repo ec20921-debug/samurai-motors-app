@@ -28,6 +28,8 @@ function pollInternalBot() {
   try { maybeSendWeeklySalesReport_(); } catch (e) { Logger.log('❌ maybeSendWeeklySalesReport_: ' + e); }
   // 月次売上レポート（毎月1日 09:00〜09:29 JST・先月の売上とサービス明細＋その前の月との比較・WeeklySalesReport.gs）
   try { maybeSendMonthlySalesReport_(); } catch (e) { Logger.log('❌ maybeSendMonthlySalesReport_: ' + e); }
+  // 出勤・退勤が届いていない時の知らせ（プノンペン 09:30〜／20:30〜・窓の外は即 return・AttendanceWatch.gs・2026-12-02）
+  try { attendanceWatch_(); } catch (e) { Logger.log('❌ attendanceWatch_: ' + e); }
   // 教育アプリの記録を返す（毎日 21:00〜21:29 JST・スイッチ TRAINING_FEEDBACK_ON が '1' のときだけ・TrainingFeedback.gs）
   try { maybeSendTrainingFeedback_(); } catch (e) { Logger.log('❌ maybeSendTrainingFeedback_: ' + e); }
 

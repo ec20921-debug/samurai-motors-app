@@ -125,13 +125,13 @@ function doPost(e) {
       case 'punch_in': {
         const chatId = String(body.chatId || '');
         if (!chatId) return jsonOut(withClientId_({ ok: false, error: 'MISSING_CHAT_ID' }, body));
-        return jsonOut(withClientId_(punchIn(chatId, body.gps || null, { at: body.at, clientId: body.client_id }), body));
+        return jsonOut(withClientId_(punchIn(chatId, body.gps || null, { at: body.at, clientId: body.client_id, sendTry: body.send_try }), body));
       }
 
       case 'punch_out': {
         const chatId = String(body.chatId || '');
         if (!chatId) return jsonOut(withClientId_({ ok: false, error: 'MISSING_CHAT_ID' }, body));
-        return jsonOut(withClientId_(punchOut(chatId, body.gps || null, { at: body.at, clientId: body.client_id }), body));
+        return jsonOut(withClientId_(punchOut(chatId, body.gps || null, { at: body.at, clientId: body.client_id, sendTry: body.send_try }), body));
       }
 
       // ── タスク管理ミニアプリ ──

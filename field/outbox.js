@@ -242,6 +242,11 @@
       body.v2 = Object.assign({}, body.v2, { send_try: { n: rec.posts, q: rec.created_at || '', e: String(rec.last_error || '').slice(0, 60),
         miss: refs.filter(function (p) { return !p.file_id; }).length } });
     }
+    // 出勤・退勤も、何回目の送信か・前回のエラーを付ける（2026-12-02 出勤が届かない・退勤が翌朝に届いた件。サーバーがメモに残す）
+    if (rec.kind === 'punch_in' || rec.kind === 'punch_out') {
+      rec.posts = (rec.posts || 0) + 1;
+      body.send_try = { n: rec.posts, q: rec.created_at || '', e: String(rec.last_error || '').slice(0, 60) };
+    }
     var text = JSON.stringify(body);
     // 小さい送信（知らせ・写真なしの開始と終了）は keepalive: 画面を消したりアプリを裏に回しても、出した送信は最後まで届きやすい。
     //   keepalive で一度失敗した記録は、次からふつうの送信に戻す（keepalive が使えない環境で止まらないように）

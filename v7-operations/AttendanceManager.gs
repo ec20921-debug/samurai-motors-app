@@ -102,6 +102,8 @@ function doPunchLocked_(type, chatId, gps, opts) {
   const today = Utilities.formatDate(now, getSheetTz_(), 'yyyy-MM-dd');
   const timeStr = Utilities.formatDate(now, OPS_TZ, 'HH:mm');
   const lateNote = late ? ('端末時刻で記録・受信 ' + Utilities.formatDate(received, OPS_TZ, 'MM/dd HH:mm')) : '';
+  // 2026-12-02: 何回目の送信で届いたか（現場アプリの送信待ち箱が付ける send_try）。1回で届いた時は何も書かない
+  const tryNote = punchSendTryNote_(opts.sendTry);
 
   const existing = findTodayRow_(today, staff.staffId);
 
@@ -132,7 +134,7 @@ function doPunchLocked_(type, chatId, gps, opts) {
       '退勤経度':       '',
       '退勤マップリンク': '',
       '位置精度(m)':    gps ? Math.round(gps.accuracy || 0) : '',
-      'メモ':           [gps ? '' : 'GPS不可', lateNote].filter(String).join(' / ')
+      'メモ':           [gps ? '' : 'GPS不可', lateNote, tryNote].filter(String).join(' / ')
     };
 
     appendRow(SHEET_NAMES.ATTENDANCE, payload);
@@ -170,9 +172,9 @@ function doPunchLocked_(type, chatId, gps, opts) {
     '退勤マップリンク': gps ? mapLink_(gps.lat, gps.lng) : ''
   };
   // 精度は上書きしない（出勤時のを保持）。GPS不可メモは追記
-  if (!gps || lateNote) {
+  if (!gps || lateNote || tryNote) {
     const prevMemo = String(existing.data['メモ'] || '');
-    const add = [gps ? '' : '退勤GPS不可', lateNote ? '退勤は' + lateNote : ''].filter(String).join(' / ');
+    const add = [gps ? '' : '退勤GPS不可', lateNote ? '退勤は' + lateNote : '', tryNote ? '退勤は' + tryNote : ''].filter(String).join(' / ');
     updates['メモ'] = prevMemo ? prevMemo + ' / ' + add : add;
   }
 
@@ -180,6 +182,18 @@ function doPunchLocked_(type, chatId, gps, opts) {
   notifyAdminSimple_('🔴 ' + timeStr + ' ' + staff.nameJp + ' 退勤' + (late ? '（圏外から後送）' : ''), gps);
 
   return { ok: true, type: 'out', time: timeStr, workMinutes: workMinutes };
+}
+
+/**
+ * 送信の様子のメモ（2026-12-02）。send_try = { n: 何回目の送信か, e: 前回のエラー }。
+ * 1回目で届いた時・形がおかしい時は '' を返す。エラーの文字は短く切り、シートの数式にならないようにする
+ */
+function punchSendTryNote_(st) {
+  if (!st || typeof st !== 'object') return '';
+  const n = parseInt(st.n, 10);
+  if (!isFinite(n) || n <= 1) return '';
+  const e = String(st.e || '').replace(/[\r\n]+/g, ' ').replace(/^[=+\-@]+/, '').slice(0, 40);
+  return '送信' + Math.min(n, 999) + '回目で届いた' + (e ? '（前回: ' + e + '）' : '');
 }
 
 /**
