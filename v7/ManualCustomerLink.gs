@@ -174,6 +174,7 @@ function linkJobRowsToCustomer_(rows, chatId, via) {
 
   // 撮影済み写真のキャッチアップ送信（スキャンが作業後でも届く）
   var urls = collectJobPhotoUrls_(rows);
+  if (typeof custMirrorBegin_ === 'function') custMirrorBegin_(chatId);   // 送ったものをお客さんのトピックにも出す（2026-12-02 CustomerMirror.gs）
   var sent = sendCatchupPhotos_(chatId, urls.before, urls.after);
 
   // 有償の手動ジョブが完了済みなら支払いのご案内も送る（無償はQRを送らない・2026-08-28 A案）
@@ -193,6 +194,7 @@ function linkJobRowsToCustomer_(rows, chatId, via) {
       Logger.log('⚠️ 支払いご案内送信失敗(catch-up): ' + ePay);
     }
   }
+  if (typeof custMirrorFlush_ === 'function') custMirrorFlush_('写真の追い送り / Photos sent later');
 
   // ナンバーとお客さんを覚える（次からは現場アプリでナンバーを打つと候補に出る・2026-12-02 PlateCustomer.gs）
   if (typeof plateRememberFromJobRows_ === 'function') {
@@ -230,7 +232,9 @@ function linkBookingScan_(bookingId, chatId) {
   // この予約に作業記録があれば写真キャッチアップ
   var rows = findJobsRowsByBookingId_(bookingId);
   var urls = collectJobPhotoUrls_(rows);
+  if (typeof custMirrorBegin_ === 'function') custMirrorBegin_(chatId);
   var sent = sendCatchupPhotos_(chatId, urls.before, urls.after);
+  if (typeof custMirrorFlush_ === 'function') custMirrorFlush_('写真の追い送り / Photos sent later');
   return { mode: 'booking', bookingId: bookingId, before: sent.before, after: sent.after };
 }
 

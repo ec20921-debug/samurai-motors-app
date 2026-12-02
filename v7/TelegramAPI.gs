@@ -45,6 +45,8 @@ function callTelegramApi(botType, method, payload) {
     if (!data.ok) {
       Logger.log('⚠️ Telegram API ' + method + ' failed: code=' + code + ' body=' + body);
     }
+    // お客さんへ送ったものをトピックにも出すための控え（CustomerMirror.gs・覚えている時だけ働く）
+    if (data.ok && payload && typeof custMirrorNote_ === 'function') custMirrorNote_(payload.chat_id, data);
     return data;
   } catch (err) {
     Logger.log('❌ callTelegramApi error method=' + method + ' err=' + err);

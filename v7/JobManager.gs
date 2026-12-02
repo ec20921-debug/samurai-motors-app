@@ -379,6 +379,7 @@ function apiJobStart(body, opts) {
     var manualPaidStart = (!bookingId && Number(body.amount) > 0) ? Number(body.amount) : 0;
     if (customerChatId && !(typeof jobCustSent_ === 'function' && jobCustSent_(opts, 'start'))) {
       if (typeof jobMarkCustSent_ === 'function') jobMarkCustSent_(opts, 'start');   // v2: 再送で顧客に重複させない
+      if (typeof custMirrorBegin_ === 'function') custMirrorBegin_(customerChatId);   // お客さんの画面に届く内容を、お客さんのトピックにも出す（2026-12-02）
       try {
         var custText =
           '🚗 ការលាងសម្អាតរថយន្តរបស់អ្នកចាប់ផ្តើមហើយ!\n' +
@@ -396,6 +397,7 @@ function apiJobStart(body, opts) {
           Logger.log('⚠️ 顧客写真送信失敗: ' + e);
         }
       }
+      if (typeof custMirrorFlush_ === 'function') custMirrorFlush_('作業開始 / Job started');
     }
 
     // ── 5. 管理グループへ: メッセージ先 → 写真 ──
@@ -642,6 +644,7 @@ function apiJobEnd(body, opts) {
     var manualPaidEnd = (!bookingId && Number(body.amount) > 0 && !ptEndShop) ? Number(body.amount) : 0;
     if (customerChatId && !(typeof jobCustSent_ === 'function' && jobCustSent_(opts, 'end'))) {
       if (typeof jobMarkCustSent_ === 'function') jobMarkCustSent_(opts, 'end');   // v2: 再送で顧客に重複させない
+      if (typeof custMirrorBegin_ === 'function') custMirrorBegin_(customerChatId);   // お客さんの画面に届く内容を、お客さんのトピックにも出す（2026-12-02）
       try {
         var custText =
           '✅ ការលាងសម្អាតបញ្ចប់ហើយ!\n' +
@@ -670,6 +673,7 @@ function apiJobEnd(body, opts) {
           Logger.log('⚠️ 支払いご案内送信失敗: ' + ePay);
         }
       }
+      if (typeof custMirrorFlush_ === 'function') custMirrorFlush_('作業完了 / Job finished');
     }
 
     // ── 5. 管理グループへ: メッセージ先 → 写真 ──
@@ -1248,6 +1252,7 @@ function sendPhotoAlbum(botType, chatId, blobs, caption, opts) {
       lastRes = JSON.parse(body);
       if (lastRes.ok) {
         anySuccess = true;
+        if (typeof custMirrorNote_ === 'function') custMirrorNote_(chatId, lastRes);
       } else {
         Logger.log('⚠️ sendMediaGroup failed (chatId=' + chatId + '): ' + body);
       }
@@ -1304,6 +1309,7 @@ function sendPhotoBlob(botType, chatId, blob, caption, opts) {
     var body = res.getContentText();
     var data = JSON.parse(body);
     if (!data.ok) Logger.log('⚠️ sendPhoto failed: ' + body);
+    else if (typeof custMirrorNote_ === 'function') custMirrorNote_(chatId, data);
     return data;
   } catch (err) {
     Logger.log('❌ sendPhotoBlob error: ' + err);
