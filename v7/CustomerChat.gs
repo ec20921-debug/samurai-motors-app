@@ -213,6 +213,11 @@ function handleAdminReply(msg) {
     return;
   }
 
+  // /photo: このお客さんに作業の写真をあとから送る（お客様へは転送しない・2026-12-02 TopicPhotoSend.gs）
+  if (typeof handleTopicPhotoCommand_ === 'function' && handleTopicPhotoCommand_(msg, customer)) {
+    return;
+  }
+
   Logger.log('✅ handleAdminReply: 顧客特定 chatId=' + customer.chatId + ' → sendMessageToCustomer 呼び出し');
 
   // 顧客へ送信（種別ごとに分岐）

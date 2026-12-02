@@ -21,6 +21,7 @@
  *     - menu_prices                 : メニュー価格（業務ミニアプリ用）
  *     - booking_today               : 本日＋明日の予約一覧（業務ミニアプリ用）★スタッフ専用
  *     - field_partner_shops         : 現場アプリの提携店の選択肢 ★スタッフ専用
+ *     - field_plates                : 現場アプリの「ナンバーの候補」（車と顧客タブ・PlateCustomer.gs）★スタッフ専用
  *     - manual_campaign_list        : 有効＆期間内の手動特価キャンペーン一覧 ★スタッフ専用
  *   POST:
  *     - booking_register_customer   : 新規顧客登録
@@ -37,7 +38,7 @@
  *     - manual_campaign_settle      : 手動特価予約の清算（決済状態→清算済み）
  *     - manual_campaign_sale        : 手動特価の売上記録
  *     - tg_relay / tg_drain / tg_ping : Supabase の受付から（TgRelay.gs・合言葉 TG_RELAY_KEY）
- *   ★スタッフ専用（StaffGate.gs）: booking_today / field_partner_shops / manual_campaign_list /
+ *   ★スタッフ専用（StaffGate.gs）: booking_today / field_partner_shops / field_plates / manual_campaign_list /
  *     job_start / job_end / job_cancel / job / chat_history / chat_send / manual_campaign_create / _settle / _sale。
  *     TG_AUTH_MODE=enforce の時だけ止める（未設定・audit は記録だけ）。判定の記録は GAS エディタで
  *     showStaffGateAudit() を実行して見る（公開しない）
@@ -114,6 +115,11 @@ function doGet(e) {
       // 2026-10-22: 現場アプリの「どの提携店？」の選択肢（ShopRouting.gs）
       case 'field_partner_shops':
         result = apiFieldPartnerShops();
+        break;
+
+      // 2026-12-02: 現場アプリの「ナンバーの候補」（前に来たお客さんの車・PlateCustomer.gs）
+      case 'field_plates':
+        result = apiFieldPlates_();
         break;
 
       // ── 手動特価キャンペーン（CampaignBooking.gs） ──

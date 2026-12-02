@@ -147,7 +147,7 @@ function apiBookingToday() {
     var calendar = (typeof fieldCalendarNotes_ === 'function') ? fieldCalendarNotes_(todayStr, tomorrowStr, tz, calIds) : [];
 
     // caps: 現場アプリがサーバーの対応を見て動きを変える（pre_photo = 写真を先に受け取れる・2026-11-13 JobPhotoPre.gs）
-    return { status: 'ok', bookings: bookings, calendar: calendar, caps: { pre_photo: 1 } };
+    return { status: 'ok', bookings: bookings, calendar: calendar, caps: { pre_photo: 1, plate_book: 1 } };   // plate_book = ナンバーの候補と QR 連携（2026-12-02 PlateCustomer.gs）
   } catch (err) {
     Logger.log('❌ apiBookingToday error: ' + err);
     return { status: 'error', message: String(err) };
@@ -278,10 +278,12 @@ function apiJobStart(body, opts) {
     ensureJobsServiceColumn_(); // 「サービス」列を冪等確保（Menu v4）
     // QR連携: 列確保＋スキャン先行分（pendlink）の解決
     var linkedChatId = '';
-    if (linkToken && typeof ensureJobsLinkColumns_ === 'function') {
+    if ((linkToken || opts.plateChatId) && typeof ensureJobsLinkColumns_ === 'function') {
       ensureJobsLinkColumns_();
-      linkedChatId = consumePendingLink_(linkToken);
+      if (linkToken) linkedChatId = consumePendingLink_(linkToken);
     }
+    // 現場アプリでナンバーの候補から選んだお客さん（2026-12-02・JobIdempotency.gs が PlateCustomer.gs で確かめた値だけ）
+    if (!linkedChatId && opts.plateChatId) linkedChatId = String(opts.plateChatId);
     var jobId = opts.rowIndex ? opts.jobId : generateDateSeqId('JOB', SHEET_NAMES.JOBS, 'ジョブID');
     // 予約行（作業記録の流入元・予約ステータス・トピック ID に使う）
     // 失敗しても作業記録は必ず残す（従来はこの検索が記録の後だった）
@@ -310,10 +312,8 @@ function apiJobStart(body, opts) {
     };
     jobRowObj[JOBS_COL_SERVICE] = jobServiceCsv_(body);   // 無料施工でもサービス内容を残す
     if (jobSource) jobRowObj['流入元'] = jobSource;          // 2026-10-15 専用QR（流入元）
-    if (linkToken) {
-      jobRowObj[JOBS_COL_LINK_TOKEN] = linkToken;
-      if (linkedChatId) jobRowObj[JOBS_COL_CUSTOMER_CHAT] = linkedChatId;
-    }
+    if (linkToken) jobRowObj[JOBS_COL_LINK_TOKEN] = linkToken;
+    if (linkedChatId) jobRowObj[JOBS_COL_CUSTOMER_CHAT] = linkedChatId;
     if (opts.rowIndex) {
       // v2: 行は二重処理対策の入口で作成済み。送り直しで QR 連携を消費済みなら行の値を使う。
       // 作業状態・完了時刻・After写真・施工時間は書かない（終了が先に届いた行を「作業中」に戻さない）
@@ -358,12 +358,19 @@ function apiJobStart(body, opts) {
         }
       }
     }
-    // 手動ジョブ: QR連携済み顧客（スキャン先行分）がいれば送信先に採用（2026-08-28）
+    // 手動ジョブ: QR連携済み顧客（スキャン先行分）・ナンバーの候補から選んだ顧客がいれば送信先に採用（2026-08-28・2026-12-02）
     if (!customerChatId && linkedChatId) {
       customerChatId = linkedChatId;
       var linkedCust = findCustomerRow(customerChatId);
       if (linkedCust && linkedCust.data['トピックID']) {
         threadId = linkedCust.data['トピックID'];
+      }
+      // ナンバーとお客さんを覚える／前回の日付を新しくする（次からナンバーで出せる・PlateCustomer.gs）。送り直しでは繰り返さない
+      if (!bookingId && body.plate && typeof plateRemember_ === 'function' &&
+          !(typeof jobCustSent_ === 'function' && jobCustSent_(opts, 'start'))) {
+        try { plateRemember_(body.plate, body.carModel, customerChatId, opts.plateChatId ? 'job' : 'qr'); } catch (ePlate) {
+          Logger.log('⚠️ plateRemember_ 失敗(start): ' + ePlate);
+        }
       }
     }
 
