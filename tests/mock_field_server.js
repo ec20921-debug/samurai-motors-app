@@ -34,7 +34,7 @@ http.createServer((req, res) => {
     if (req.method === 'GET') {
       const a = u.searchParams.get('action');
       if (a === 'booking_today') return send(res, 200, { status: 'ok', bookings: [], calendar: [], caps: { pre_photo: 1, plate_book: 1 } });
-      if (a === 'field_plates') return send(res, 200, { status: 'ok', plates: [{ k: '2AC8899', plate: '2AC-8899', car: 'Toyota Prius', name: 'Sokha', last: '2026-12-01', ref: 'CUST-MOCK-1' }, { k: '2BD4521', plate: '2BD-4521', car: 'Lexus RX', name: 'Dara', last: '2026-11-20', ref: 'CUST-MOCK-2' }, { k: '2AF1207', plate: 'TEST . CAR', car: 'Kia Morning', name: 'Vanna', last: '2026-11-02', ref: 'CUST-MOCK-3' }] });
+      if (a === 'field_plates') return send(res, 200, { status: 'ok', plates: [{ k: '2AC8899', plate: '2AC-8899', car: 'Toyota Prius', name: 'Sokha', last: '2026-12-01', ref: 'CUST-MOCK-1' }, { k: '2BD4521', plate: '2BD-4521', car: 'Lexus RX', name: 'Dara', last: '2026-11-20', ref: 'CUST-MOCK-2' }, { k: '2AF1207', plate: '2AF-1207', car: 'Kia Morning', name: 'Vanna', last: '2026-11-02', ref: 'CUST-MOCK-3' }] });
       if (a === 'field_partner_shops') return send(res, 200, { status: 'ok', shops: [{ id: 'SHOP-MOCK', name: 'MOCK Auto（偽のお店）', rate: 30, linked: true }], residences: [] });
       return send(res, 200, { status: 'error', message: 'mock: ' + a });
     }
