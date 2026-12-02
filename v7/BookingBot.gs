@@ -67,6 +67,13 @@ function dispatchBookingMessage(msg) {
     if (typeof handleShopGroupMessage_ === 'function' && handleShopGroupMessage_(msg)) {
       return;
     }
+    // 2026-12-02: 顧客ごとの台帳。貯めてよいグループ（Supabase の ledger_groups）の投稿だけ貯める（GroupLedger.gs）。
+    //   設定が無い・一覧に無いグループは今までどおり何もしない。失敗しても Bot の処理は止めない
+    try {
+      if (typeof ledgerCaptureGroupMessage_ === 'function' && ledgerCaptureGroupMessage_(msg)) return;
+    } catch (errLedger) {
+      Logger.log('⚠️ ledgerCaptureGroupMessage_ error: ' + errLedger);
+    }
     Logger.log('ℹ️ 非対応チャット種別: type=' + msg.chat.type + ' id=' + chatId);
     return;
   }
