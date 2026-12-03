@@ -376,7 +376,11 @@ function apiJobStart(body, opts) {
 
     // ── 4. 顧客へ: メッセージ先 → 写真（各処理を個別 try で囲む） ──
     // 有償の手動ジョブ（予約なし・料金>0）のみ費用を表示（無償は金額を出さない・2026-08-28 A案）
-    var manualPaidStart = (!bookingId && Number(body.amount) > 0) ? Number(body.amount) : 0;
+    // 2026-12-03: 提携店の仕事（支払区分 shop / shopref）はお客様が店に払うので、当社の取り分は見せない（終了の文と同じ考え方）
+    var ptStart = (typeof fieldPayType_ === 'function') ? fieldPayType_(body) : String(body.paymentType || (body.v2 && body.v2.payment_type) || '');
+    var ptStartShop = (typeof fieldPayIsShop_ === 'function') ? fieldPayIsShop_(ptStart) : ptStart === 'shop';
+    if (opts.fieldShopId) ptStartShop = true;   // 開始の時点では支払区分がまだ無いことがある。お店の仕事として始めた作業（opts.fieldShopId）も同じ扱い
+    var manualPaidStart = (!bookingId && Number(body.amount) > 0 && !ptStartShop) ? Number(body.amount) : 0;
     if (customerChatId && !(typeof jobCustSent_ === 'function' && jobCustSent_(opts, 'start'))) {
       if (typeof jobMarkCustSent_ === 'function') jobMarkCustSent_(opts, 'start');   // v2: 再送で顧客に重複させない
       try {
