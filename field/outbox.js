@@ -477,7 +477,9 @@
     cfg.appVersion = options.appVersion || '';
     // 電波が戻った・画面に戻った時は、再送待ちの時間（最大5分）を待たずにすぐ送る（2026-11-13 kick）
     global.addEventListener('online', function () { kick(); });
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') kick(); });
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') kick(); else if (!sending) flush(); });
+    // 閉じる・裏に回す瞬間にも、残っている小さい記録（打刻など）を送り出す（keepalive＝画面が消えても最後まで届きやすい・2026-12-03）
+    global.addEventListener('pagehide', function () { if (!sending) flush(); });
     try {
       if (global.Telegram && Telegram.WebApp && Telegram.WebApp.onEvent) Telegram.WebApp.onEvent('activated', function () { kick(); });
     } catch (e) {}

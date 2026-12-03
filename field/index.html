@@ -971,11 +971,11 @@ function queueEndWith(c, box) {
   return Outbox.kvSet('draft', c).catch(function () {}).then(function () { return Outbox.enqueue('job_end', p, ps.deps.length ? { deps: ps.deps } : null); });
 }
 
-function getGps() {
+function getGps(maxWait) {
   return new Promise(function (resolve) {
     if (!navigator.geolocation) { resolve(null); return; }
     var done = false, fin = function (v) { if (!done) { done = true; resolve(v); } };
-    setTimeout(function () { fin(null); }, 8000);
+    setTimeout(function () { fin(null); }, maxWait || 8000);
     try {
       navigator.geolocation.getCurrentPosition(function (p) {
         fin({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy });
@@ -983,15 +983,36 @@ function getGps() {
     } catch (e) { fin(null); }
   });
 }
+// 打刻の位置は先に取っておく（2026-12-03 出勤・退勤が「圏外から後送」で半日遅れて届いた件）:
+//   これまでは押してから位置を最大8秒待ち、そのあとで送っていた。その間にアプリを閉じると、
+//   次に開くまで送られなかった（12/2 出勤 08:58 → 退勤を押した 19:23 に届く、など）。
+//   打刻ボタンが出ている間に位置を取っておき、押したら待たずに（最大 PUNCH_GPS_WAIT_MS）すぐ送る
+var PUNCH_GPS_WAIT_MS = 1500, PUNCH_GPS_FRESH_MS = 3 * 60 * 1000, gpsWarmBusy = false;
+function gpsWarm() {
+  if (gpsWarmBusy || (S.gpsTry && Date.now() - S.gpsTry < 60 * 1000)) return;   // 取れても取れなくても1分に1回まで
+  gpsWarmBusy = true; S.gpsTry = Date.now();
+  getGps().then(function (g) { gpsWarmBusy = false; if (g) S.gpsPre = { v: g, t: Date.now() }; });
+}
+function punchGps() {
+  if (S.gpsPre && Date.now() - S.gpsPre.t < PUNCH_GPS_FRESH_MS) return Promise.resolve(S.gpsPre.v);
+  return getGps(PUNCH_GPS_WAIT_MS);
+}
 function doPunch(type) {
   if (type === 'out' && !window.confirm(t('confirm_out'))) return;
   var at = new Date().toISOString(), tm = hhmm(ppNow());
   var btn = $('punch'); if (btn) btn.disabled = true;
-  getGps().then(function (gps) {
+  var after = type === 'out' ? (S.att.inCid || '') : '';
+  // 出勤がまだ送れていない退勤は、ふだんの順番待ち（出勤 → 退勤）に乗せる。それ以外はその場で送る（keepalive＝閉じても届きやすい）
+  var afterSent = after ? Outbox.all().then(function (list) {
+    var r = list.filter(function (x) { return x.client_id === after; })[0];
+    return !r || r.status === 'sent';
+  }, function () { return false; }) : Promise.resolve(true);
+  Promise.all([punchGps(), afterSent]).then(function (v) {
+    var gps = v[0];
     S.gps = gps ? 'ok' : 'ng';
     var data = { client_id: Outbox.uuid(), chatId: ME.chatId, at: at, gps: gps };
     if (ME.via === 'link') data.k = ME.key; else data._tgInitData = TG.initData;
-    return Outbox.enqueue('punch_' + type, data, { url: OPS_URL, after: type === 'out' ? (S.att.inCid || '') : '' }).then(function () {
+    return Outbox.enqueue('punch_' + type, data, { url: OPS_URL, after: after, now: v[1] }).then(function () {
       if (type === 'in') { S.att.clockIn = tm; S.att.localIn = tm; S.att.inCid = data.client_id; } else { S.att.clockOut = tm; S.att.localOut = tm; }
       if (TEST) S.att.test = true;   // テストの打刻（テストモードを終える時に消す）
       Outbox.kvSet('att:' + ppDate(0), S.att);
@@ -1282,7 +1303,7 @@ function punchHtml() {
   return '<div class="card"><div class="punch"><div><div class="clock num" id="clock">' + hhmm(ppNow()) + '</div>' + st + gpsNote + '</div>' + btn + '</div></div>';
 }
 function bindHomeExtras() {
-  var pb = $('punch'); if (pb && !pb.disabled) pb.onclick = function () { doPunch(S.att.clockIn ? 'out' : 'in'); };
+  var pb = $('punch'); if (pb && !pb.disabled) { pb.onclick = function () { doPunch(S.att.clockIn ? 'out' : 'in'); }; gpsWarm(); }
   bindAdmin();
 }
 
@@ -1360,7 +1381,7 @@ function renderAtt() {
   if (canPunch()) html += '<div class="note">' + t('sj_gps') + '</div>';
   $('main').innerHTML = html;
   bindStrips();
-  var pb = $('punch'); if (pb && !pb.disabled) pb.onclick = function () { doPunch(S.att.clockIn ? 'out' : 'in'); };
+  var pb = $('punch'); if (pb && !pb.disabled) { pb.onclick = function () { doPunch(S.att.clockIn ? 'out' : 'in'); }; gpsWarm(); }
 }
 
 function diagHtml() {
