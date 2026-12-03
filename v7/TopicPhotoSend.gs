@@ -6,6 +6,8 @@
  *   （車だけ預かった・お客さんがその場にいない）の逃げ道。
  *     1. スタッフが、そのお客さんのトピックで /photo と送る（お客様へは転送しない）
  *     2. Bot が「どの車？」を直近の作業のボタンで出す（選ぶのは名前ではなく車）
+ *        2026-12-03〜 Bot の返事は General に出る（お客さんのトピックはお客さんの画面と同じ中身だけ・CustomerMirror.gs）。
+ *        ボタンにお客さんのチャットIDを入れて、General で押しても同じお客さんへ送る
  *     3. 押すと、その作業をお客さんに結び付けて、撮影済みの写真を送る。ナンバーも覚える
  *
  * 【守ること】
@@ -37,7 +39,8 @@ function handleTopicPhotoCommand_(msg, customer) {
       return true;
     }
     opts.reply_markup = { inline_keyboard: jobs.map(function(j) {
-      return [{ text: topicPhotoLabel_(j), callback_data: TOPIC_PHOTO_CB_PREFIX_ + j.jobId }];
+      // お客さんのチャットIDも入れる（この知らせは General に出るので、トピックからお客さんを引けない・2026-12-03）
+      return [{ text: topicPhotoLabel_(j), callback_data: TOPIC_PHOTO_CB_PREFIX_ + j.jobId + ':' + customer.chatId }];
     }) };
     sendMessage(BOT_TYPE.BOOKING, cfg.adminGroupId,
       '📸 どの車の写真を、このお客さんに送りますか？\n' +
@@ -142,13 +145,20 @@ function handleTopicPhotoCallback_(cq) {
     }
   };
   try {
-    if (!msg.chat || String(msg.chat.id) !== String(cfg.adminGroupId) || !msg.message_thread_id) {
+    // ボタンのデータ = ph:<ジョブID>:<お客さんのチャットID>（2026-12-03〜・General に出す）
+    //                 ph:<ジョブID>（それより前・お客さんのトピックに出ていたボタン）
+    var parts = data.slice(TOPIC_PHOTO_CB_PREFIX_.length).split(':');
+    var jobId = parts[0];
+    var custChatId = parts[1] || '';
+    if (!msg.chat || String(msg.chat.id) !== String(cfg.adminGroupId) || !(custChatId || msg.message_thread_id)) {
       say('Not available here.');
       return true;
     }
-    var customer = findCustomerByThreadId(msg.message_thread_id);
+    if (custChatId && !/^\d+$/.test(custChatId)) { say('Bad data.'); return true; }
+    var customer = custChatId
+      ? (findCustomerRow(custChatId) ? { chatId: custChatId } : null)
+      : findCustomerByThreadId(msg.message_thread_id);
     if (!customer) { say('お客さんが見つかりません / Customer not found.'); return true; }
-    var jobId = data.slice(TOPIC_PHOTO_CB_PREFIX_.length);
     if (!/^JOB-[0-9]{8}-[0-9]{3,}$/.test(jobId)) { say('Bad data.'); return true; }
 
     // 二重押しで2回送らない
@@ -175,7 +185,7 @@ function handleTopicPhotoCallback_(cq) {
       // ボタンは残す（少し待って同じボタンをもう一度押せる）
       cache.put(failKey, '1', 3600);
       cache.remove(key);
-      tell('⚠️ 写真を送れませんでした: ' + car + '（' + jobId + '）\n少し待って、上の同じボタンをもう一度押してください。\nCould not send the photos. Please press the same button again.');
+      tell('⚠️ 写真を送れませんでした: ' + car + '（' + jobId + '）→ お客さん ' + customer.chatId + '\n少し待って、さっきの同じボタンをもう一度押してください。\nCould not send the photos. Please press the same button again.');
       return true;
     }
     cache.remove(failKey);

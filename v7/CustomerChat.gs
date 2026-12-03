@@ -39,7 +39,7 @@ function forwardCustomerMessage(msg) {
         (customer.languageCode ? '言語: ' + customer.languageCode + '\n' : '') +
         '━━━━━━━━━━━━━━━━━\n' +
         (topic.recreated ? 'これまでのやりとりはスプレッドシートの「チャット履歴」タブにあります。\n' : '') +
-        'このトピックで返信すると顧客にメッセージが届きます。';
+        '左の列でこのお客さんの名前を押し、そこで返信するとお客さんに届きます。';
       sendMessage(BOT_TYPE.BOOKING, cfg.adminGroupId, intro, {
         message_thread_id: threadId
       });
@@ -85,7 +85,8 @@ function forwardCustomerMessage(msg) {
 function sendMessageToTopic(msg, threadId) {
   const cfg = getConfig();
   const chatId = cfg.adminGroupId;
-  const opts = { message_thread_id: threadId };
+  // お客さんが送ってきたものは、お客さんの画面にもある＝トピックのまま（CustomerMirror.gs・2026-12-03）
+  const opts = { message_thread_id: threadId, _keepTopic: true };
   let res;
 
   // テキスト
@@ -110,7 +111,8 @@ function sendMessageToTopic(msg, threadId) {
       chat_id: chatId,
       video: msg.video.file_id,
       caption: msg.caption || '',
-      message_thread_id: threadId
+      message_thread_id: threadId,
+      _keepTopic: true
     });
     return { messageType: '動画', content: msg.caption || '(動画)', res: res };
   }
@@ -121,7 +123,8 @@ function sendMessageToTopic(msg, threadId) {
       chat_id: chatId,
       document: msg.document.file_id,
       caption: msg.caption || '',
-      message_thread_id: threadId
+      message_thread_id: threadId,
+      _keepTopic: true
     });
     return { messageType: 'ドキュメント', content: msg.document.file_name || '(ファイル)', res: res };
   }
@@ -132,7 +135,8 @@ function sendMessageToTopic(msg, threadId) {
       chat_id: chatId,
       voice: msg.voice.file_id,
       caption: msg.caption || '',
-      message_thread_id: threadId
+      message_thread_id: threadId,
+      _keepTopic: true
     });
     return { messageType: '音声', content: '(音声メモ ' + (msg.voice.duration || 0) + '秒)', res: res };
   }
@@ -142,7 +146,8 @@ function sendMessageToTopic(msg, threadId) {
     res = sendTelegramGeneric('sendVideoNote', {
       chat_id: chatId,
       video_note: msg.video_note.file_id,
-      message_thread_id: threadId
+      message_thread_id: threadId,
+      _keepTopic: true
     });
     return { messageType: '動画', content: '(ビデオメモ)', res: res };
   }
@@ -154,7 +159,8 @@ function sendMessageToTopic(msg, threadId) {
       chat_id: chatId,
       latitude: loc.latitude,
       longitude: loc.longitude,
-      message_thread_id: threadId
+      message_thread_id: threadId,
+      _keepTopic: true
     });
     const locText = '📍 緯度: ' + loc.latitude + ' / 経度: ' + loc.longitude;
     return { messageType: '位置情報', content: locText, res: res };
@@ -165,7 +171,8 @@ function sendMessageToTopic(msg, threadId) {
     res = sendTelegramGeneric('sendSticker', {
       chat_id: chatId,
       sticker: msg.sticker.file_id,
-      message_thread_id: threadId
+      message_thread_id: threadId,
+      _keepTopic: true
     });
     return { messageType: 'テキスト', content: '(ステッカー ' + (msg.sticker.emoji || '') + ')', res: res };
   }
@@ -173,7 +180,7 @@ function sendMessageToTopic(msg, threadId) {
   // 未対応の種別はログ通知
   res = sendMessage(BOT_TYPE.BOOKING, chatId,
     '⚠️ 未対応のメッセージ種別を受信（ログ確認してください）',
-    opts
+    { message_thread_id: threadId }   // 管理用の知らせ＝General へ（CustomerMirror.gs）
   );
   return { messageType: 'テキスト', content: '(未対応種別)', res: res };
 }
@@ -221,7 +228,14 @@ function handleAdminReply(msg) {
   Logger.log('✅ handleAdminReply: 顧客特定 chatId=' + customer.chatId + ' → sendMessageToCustomer 呼び出し');
 
   // 顧客へ送信（種別ごとに分岐）
-  const result = sendMessageToCustomer(msg, customer.chatId);
+  // スタッフの投稿はもうトピックにあるので、お客さんへ送った分はトピックへ写さない（二重になる・2026-12-03）
+  let result;
+  if (typeof custMirrorPause_ === 'function') custMirrorPause_(true);
+  try {
+    result = sendMessageToCustomer(msg, customer.chatId);
+  } finally {
+    if (typeof custMirrorPause_ === 'function') custMirrorPause_(false);
+  }
 
   Logger.log('📤 handleAdminReply 送信完了: type=' + result.messageType + ' content=' + result.content);
 

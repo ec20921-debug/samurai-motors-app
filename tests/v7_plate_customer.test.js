@@ -307,12 +307,13 @@ test('/photo: ふつうの投稿は false（お客様へ転送する）。/photo
   assert.equal(ctx.handleTopicPhotoCommand_({ text: 'Hello, thank you', message_thread_id: 77 }, {}), false);
   assert.equal(ctx.handleTopicPhotoCommand_({ text: '/photos', message_thread_id: 77 }, {}), false);
   assert.equal(sent.length, 0);
-  assert.equal(ctx.handleTopicPhotoCommand_({ text: ' /photo ', message_thread_id: 77 }, {}), true);
-  assert.equal(ctx.handleTopicPhotoCommand_({ text: '/PHOTO@SAMURAI_MOTORS_BOOKING_BOT', message_thread_id: 77 }, {}), true);
+  const cust = { chatId: '900000001' };
+  assert.equal(ctx.handleTopicPhotoCommand_({ text: ' /photo ', message_thread_id: 77 }, cust), true);
+  assert.equal(ctx.handleTopicPhotoCommand_({ text: '/PHOTO@SAMURAI_MOTORS_BOOKING_BOT', message_thread_id: 77 }, cust), true);
   const kb = plain(sent[0].o.reply_markup.inline_keyboard);
   assert.equal(sent[0].chatId, '-100admin');
   assert.equal(sent[0].o.message_thread_id, 77);
-  assert.deepEqual(kb.map((r) => r[0].callback_data), ['ph:JOB-20261202-001', 'ph:JOB-20261201-001'], '新しい順・お店の仕事は出さない');
+  assert.deepEqual(kb.map((r) => r[0].callback_data), ['ph:JOB-20261202-001:900000001', 'ph:JOB-20261201-001:900000001'], '新しい順・お店の仕事は出さない・お客さんのチャットID入り（General で押せる・2026-12-03）');
   assert.ok(/LEXUS RX \/ 2AB-1234/.test(kb[0][0].text));
   assert.ok(kb.every((r) => Buffer.byteLength(r[0].callback_data) <= 64), 'callback_data は 64 バイト以内');
 });
@@ -373,6 +374,16 @@ test('ボタン: 写真を1枚も送れなかった時は ⚠️ を出し、ボ
   // 別のお客さんのトピックからは、やり直しの道は使えない
   ctx.handleTopicPhotoCallback_(cq({ id: 'cq3', message: { message_id: 9, message_thread_id: 88, chat: { id: '-100admin' } } }));
   assert.equal(linked.length, 2);
+});
+
+test('ボタン（2026-12-03〜）: General で押しても、ボタンに入ったお客さんへ送る。知らないお客さん・形の違う番号では送らない', () => {
+  const { ctx, linked } = load({ jobs: oneJob() });
+  const general = { message_id: 501, chat: { id: '-100admin' } };
+  assert.equal(ctx.handleTopicPhotoCallback_(cq({ data: 'ph:JOB-20261201-001:999999999', message: general })), true);
+  assert.equal(ctx.handleTopicPhotoCallback_(cq({ data: 'ph:JOB-20261201-001:12a', message: general })), true);
+  assert.equal(linked.length, 0);
+  assert.equal(ctx.handleTopicPhotoCallback_(cq({ data: 'ph:JOB-20261201-001:900000001', message: general })), true);
+  assert.deepEqual(linked, [{ n: 1, chatId: '900000001', via: 'topic' }]);
 });
 
 // ── つなぎ込み（配線）──

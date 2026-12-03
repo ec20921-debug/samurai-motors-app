@@ -567,6 +567,16 @@ function executeBroadcast_(draft, recipients) {
  * @return {Object} メイン送信の Telegram 結果（classifyTgResult_ 用）
  */
 function deliverCampaign_(chatId, draft, text, cache, photoCache) {
+  // 一斉配信はお客さんのトピックへ写さない（数百人分の写しで6分制限を越えないため・CustomerMirror.gs）
+  if (typeof custMirrorPause_ === 'function') custMirrorPause_(true);
+  try {
+    return deliverCampaignBody_(chatId, draft, text, cache, photoCache);
+  } finally {
+    if (typeof custMirrorPause_ === 'function') custMirrorPause_(false);
+  }
+}
+
+function deliverCampaignBody_(chatId, draft, text, cache, photoCache) {
   cache = cache || { id: '' };
   photoCache = photoCache || {};
   var images = (draft.imageUrls && draft.imageUrls.length)
