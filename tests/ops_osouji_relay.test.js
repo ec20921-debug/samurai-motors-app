@@ -62,7 +62,9 @@ function makeCtx(opts) {
     UrlFetchApp: { fetch: (url, o) => {
       photos.push({ url, payload: o.payload });
       return { getResponseCode: () => (opts.tgOk ? 200 : 500),
-        getContentText: () => JSON.stringify(opts.tgOk ? { ok: true, result: { photo: [{ file_id: 'small' }, { file_id: 'FILE-BIG' }] } } : { ok: false, description: 'boom' }) };
+        getContentText: () => JSON.stringify(!opts.tgOk || (opts.pairFail && /sendMediaGroup/.test(url)) ? { ok: false, description: 'boom' }
+          : /sendMediaGroup/.test(url) ? { ok: true, result: [{ photo: [{ file_id: 'B' }] }, { photo: [{ file_id: 's' }, { file_id: 'FILE-PAIR' }] }] }
+          : { ok: true, result: { photo: [{ file_id: 'small' }, { file_id: 'FILE-BIG' }] } }) };
     } },
     SpreadsheetApp: { openById: () => ({ getSheetByName: (n) => (opts.nihongo && n === '日別' ? opts.nihongo : null) }) },
     getConfig: () => ({ adminGroupId: '-100', adminDailyReportThreadId: '77' }),
@@ -72,7 +74,11 @@ function makeCtx(opts) {
     sheetCellValue_: (v) => v,
     escapeHtml_: (s) => String(s),
     sendMessage: (bot, chatId, text, o) => { if (opts.textFail) return { ok: false }; texts.push({ chatId, text, o }); return { ok: true }; },
-    callTelegramApi: () => ({ ok: false })
+    callTelegramApi: () => ({ ok: false }),
+    LanguageApp: { translate: (text) => { if (opts.trFail) throw new Error('x'); return '訳:' + text; } },
+    // 現場アプリ（FIELD）の専用リンク（2026-12-07）: 鍵は架空。名簿も架空の1人
+    fieldLinkKeyOk_: (chatId, k) => String(chatId) === '700000001' && k === 'KEY-OK',
+    findStaffByChatId: (chatId) => (String(chatId) === '700000001' && !opts.noStaff ? { staffId: 'STAFF-900', nameEn: 'Test Staff', nameJp: 'テスト' } : null)
   };
   vm.createContext(ctx);
   ['ShopProfile.gs', 'OsoujiRelay.gs', 'NihongoSection.gs'].forEach((f) =>
@@ -122,7 +128,7 @@ test('認めたスマホ → 写真がトピックへ（通知なし）・記録
   assert.equal(photos.length, 1);
   const p = photos[0].payload;
   assert.equal(p.chat_id, '-100'); assert.equal(p.message_thread_id, '900'); assert.equal(p.disable_notification, 'true');
-  assert.match(p.caption, /5-A（後）/); assert.match(p.caption, /4分/); assert.match(p.caption, /1\/11/); assert.match(p.caption, /Navin/);
+  assert.match(p.caption, /今日は 5-A をそうじしました（後）/); assert.match(p.caption, /4分/); assert.match(p.caption, /1\/11/); assert.match(p.caption, /Navin/);
   const rec = sheets['おそうじ記録'].rows;
   assert.equal(rec.length, 2);
   assert.equal(rec[1][3], 'Navin'); assert.equal(rec[1][4], 'STAFF-006'); assert.equal(rec[1][6], '後'); assert.equal(rec[1][11], 'FILE-BIG');
@@ -223,4 +229,72 @@ test('思わぬ例外は SERVER に丸める（中の文を外へ出さない）
   assert.deepEqual(plain(ctx.osoujiPhoto_(body())), { ok: false, error: 'SERVER' });
   assert.equal(ctx.osoujiPhoto_(body({ t: 1e300 })).error, 'INVALID_TIME');
   assert.equal(ctx.osoujiPhoto_(body({ t: Infinity })).error, 'INVALID_TIME');
+});
+
+test('FIELD の中から（専用リンクの鍵つき）→ スマホを認めていなくても届く・名前は名簿から', () => {
+  const { ctx, sheets, photos, texts } = makeCtx();
+  assert.deepEqual(plain(ctx.osoujiPhoto_(body({ chatId: '700000001', k: 'KEY-OK' }))), { ok: true });
+  assert.equal(photos.length, 1);
+  assert.match(photos[0].payload.caption, /Test Staff/);
+  const rec = sheets['おそうじ記録'].rows;
+  assert.equal(rec[1][3], 'Test Staff'); assert.equal(rec[1][4], 'STAFF-900');
+  assert.equal(sheets['おそうじ端末'], undefined, '端末タブに行を作らない');
+  assert.equal(texts.length, 0, '確認コードの知らせを出さない');
+});
+
+test('鍵がちがう・名簿にいない・番号の形がおかしい → 今までどおりスマホの確認で止める', () => {
+  [{ chatId: '700000001', k: 'WRONG' }, { chatId: '700000002', k: 'KEY-OK' }, { chatId: 'abc', k: 'KEY-OK' }, { chatId: '700000001' }].forEach((o) => {
+    const { ctx, photos } = makeCtx();
+    assert.equal(ctx.osoujiPhoto_(body(o)).error, 'DEVICE_PENDING');
+    assert.equal(photos.length, 0);
+  });
+  const { ctx, photos } = makeCtx({ noStaff: true });
+  assert.equal(ctx.osoujiPhoto_(body({ chatId: '700000001', k: 'KEY-OK' })).error, 'DEVICE_PENDING');
+  assert.equal(photos.length, 0);
+});
+
+const ME = { chatId: '700000001', k: 'KEY-OK' };
+test('「前」のあとに「後」が届く → 前→後 を1組で出す・記録の写真IDは「後」の分', () => {
+  const { ctx, sheets, photos } = makeCtx();
+  ctx.osoujiPhoto_(body(Object.assign({ w: 'b', t: NOW - 60000 }, ME)));
+  assert.deepEqual(plain(ctx.osoujiPhoto_(body(ME))), { ok: true });
+  assert.equal(photos.length, 2);
+  assert.match(photos[0].payload.caption, /5-A（前）/);
+  assert.match(photos[1].url, /sendMediaGroup/);
+  const media = JSON.parse(photos[1].payload.media);
+  assert.equal(media[0].media, 'FILE-BIG'); assert.equal(media[1].media, 'attach://after');
+  assert.match(media[0].caption, /今日は 5-A をそうじしました（前 → 後）/);
+  assert.equal(sheets['おそうじ記録'].rows[2][11], 'FILE-PAIR');
+});
+
+test('1組で出せなかった時は「後」だけを出す（今までどおり）', () => {
+  const { ctx, photos } = makeCtx({ pairFail: true });
+  ctx.osoujiPhoto_(body(Object.assign({ w: 'b', t: NOW - 60000 }, ME)));
+  assert.deepEqual(plain(ctx.osoujiPhoto_(body(ME))), { ok: true });
+  assert.equal(photos.length, 3);
+  assert.match(photos[2].url, /sendPhoto/); assert.match(photos[2].payload.caption, /（後）/);
+});
+
+test('気になる所 → 写真とコメント（通知あり・機械の訳つき）・数には入れない・日報に件数', () => {
+  const { ctx, sheets, photos, texts } = makeCtx();
+  assert.deepEqual(plain(ctx.osoujiPhoto_(body(Object.assign({ w: 'f', note: 'ទ្វារខូច', total: 11, done: 11 }, ME)))), { ok: true });
+  const p = photos[0].payload;
+  assert.match(p.caption, /🔧 気になる所：5-A/); assert.match(p.caption, /「ទ្វារខូច」/); assert.match(p.caption, /機械の訳：訳:ទ្វារខូច/);
+  assert.equal(p.disable_notification, undefined);
+  const row = sheets['おそうじ記録'].rows[1];
+  assert.equal(row[6], '気になる所'); assert.equal(row[9], ''); assert.equal(row[10], ''); assert.equal(row[13], 'ទ្វារខូច');
+  assert.equal(texts.length, 0, '「おそうじ完了」は出さない');
+  assert.match(ctx.buildOsoujiSection_(TODAY), /気になる所 1件/);
+  // 日本語のコメントには訳を付けない・訳せない時も写真は届く
+  const b = makeCtx();
+  b.ctx.osoujiPhoto_(body(Object.assign({ w: 'f', note: 'ドアがこわれている' }, ME)));
+  assert.doesNotMatch(b.photos[0].payload.caption, /機械の訳/);
+  const c = makeCtx({ trFail: true });
+  assert.deepEqual(plain(c.ctx.osoujiPhoto_(body(Object.assign({ w: 'f', note: 'abc' }, ME)))), { ok: true });
+});
+
+test('全部できた時のまとめに ねぎらいの一言', () => {
+  const { ctx, texts } = makeCtx();
+  ctx.osoujiPhoto_(body(Object.assign({ done: 11 }, ME)));
+  assert.match(texts[0].text, /おそうじ完了/); assert.match(texts[0].text, /おつかれさまでした。今日も1日、お仕事がんばりましょう！/);
 });
