@@ -467,6 +467,10 @@ function doPost(e) {
       case 'portal_today':
         return jsonOut(portalToday_(body));
 
+      // ── 日本側の入口の「みんなの場所」（PortalLocations.gs・2026-12-07）── 最後に打刻した位置。全部・経営だけ
+      case 'portal_locations':
+        return jsonOut(portalLocations_(body));
+
       // ── スタッフ名鑑の「学習」（TrainingFeedback.gs・2026-12-01）── 教育アプリの進み具合。名鑑のログインで役割を確かめる（全部・経営だけ）
       case 'training_progress':
         return jsonOut(trainingProgress_(body));
