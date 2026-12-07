@@ -330,9 +330,9 @@ test('DOJO：「人」タブの DOJO が TRUE の人にだけ返す・知らな�
   assert.equal(ctx.trainingApp_({ app: 'nyumon', s: '2', k: keyOf('2') }).ok, true);
 });
 
-test('DOJO：置き場がまだ決まっていなければ NOT_READY（NYUMON の中身を返したりしない）', () => {
+test('DOJO：置き場を空にすると NOT_READY（NYUMON の中身を返したりしない・Drive も読まない）', () => {
   const t = dojoCtx();
-  delete t.props.TRAINING_DOJO_FILE_ID;
+  t.props.TRAINING_DOJO_FILE_ID = ' ';   // 置き場を空にした（止めたいとき）
   assert.deepEqual(plain(t.ctx.trainingApp_({ app: 'dojo', s: '1', k: keyOf('1') })), { ok: false, error: 'NOT_READY' });
   assert.equal(t.drive.reads, 0);
 });

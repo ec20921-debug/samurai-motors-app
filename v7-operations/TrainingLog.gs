@@ -341,7 +341,7 @@ function trainingAppPrivate_(file) {
 //   有効な行＝サービスが決まった名前・承諾の日が入っている・五木田さんの OK が TRUE・有効が FALSE でない
 const TRAINING_APPS_ = {
   nyumon: { fileId: TRAINING_APP_FILE_ID_, fileProp: TRAINING_APP_FILE_PROP_, vKey: 'trn_app_v', nKey: 'trn_app_n_' },
-  dojo: { fileId: '', fileProp: 'TRAINING_DOJO_FILE_ID', vKey: 'trn_dojo_v', nKey: 'trn_dojo_n_' }
+  dojo: { fileId: '1Img5eEVS2hQ2Proc9ypWnYZOghOltIQC', fileProp: 'TRAINING_DOJO_FILE_ID', vKey: 'trn_dojo_v', nKey: 'trn_dojo_n_' }   // Drive「09_教育アプリの版」DOJO_current.html（2026-12-07）
 };
 const TRAINING_LICENSE_SHEET_ = '免許';
 const TRAINING_LICENSE_SERVICES_ = { 'GLASS': true, 'HEADLIGHT': true, 'MAGIC': true, 'POLISH': true, 'DEEP-POLISH': true };
