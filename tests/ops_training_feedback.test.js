@@ -67,6 +67,7 @@ function makeCtx(opts) {
     '記録': new Sheet(opts.rows || sampleRows()),
     '問題': new Sheet(Q_ROWS)
   };
+  Object.assign(sheets, opts.sheets || {});
   const props = Object.assign({}, opts.props || {});
   const sent = [], logs = [];
   const staff = { 'STAFF-001': { staffId: 'STAFF-001', chatId: '111', nameJp: 'ロン', nameEn: 'Ron' }, 'STAFF-006': { staffId: 'STAFF-006', chatId: '222', nameJp: 'ナビン', nameEn: 'Navin' }, 'STAFF-008': { staffId: 'STAFF-008', chatId: '333', nameJp: 'ティヌン', nameEn: 'Tinun' } };
@@ -291,3 +292,48 @@ if (process.env.SAMPLE) {
   r.teach.forEach((x) => console.log('\n===== 教える人へ（' + x.staffId + '） =====\n' + x.text));
   console.log('\n===== 管理グループへ =====\n' + r.review);
 }
+
+// ── DOJO の免許：いま止まっている所（2026-12-07）──
+function licCtx(licRows, extra) {
+  const rows = sampleRows();
+  (extra || []).forEach((r) => rows.push(r));
+  const c = makeCtx({ rows });
+  return c;
+}
+test('DOJO の免許：テスト合格 → 承諾待ち／承諾ずみ → 動画待ち／動画ずみ → 五木田さんの確認待ち／有効・止めた行・基本テスト・不合格は出さない', () => {
+  const rows = sampleRows();
+  rows.push(rec('2', 'STAFF-006', 'exam_done', 'DOJO-GLASS-EXAM 9/10 pass', '2026-12-08T20:00:00'));
+  rows.push(rec('2', 'STAFF-006', 'exam_done', 'DOJO-GLASS-BASIC-EXAM 10/10 pass', '2026-12-08T19:00:00'));
+  rows.push(rec('2', 'STAFF-006', 'exam_done', 'DOJO-POLISH-EXAM 5/10 fail', '2026-12-08T20:30:00'));
+  rows.push(rec('3', 'STAFF-008', 'exam_done', 'DOJO-HEADLIGHT-EXAM 10/10 pass', '2026-12-08T21:00:00'));
+  rows.push(rec('3', 'STAFF-008', 'exam_done', 'DOJO-GLASS-EXAM 10/10 pass', '2026-12-08T21:10:00'));
+  rows.push(rec('1', 'STAFF-001', 'exam_done', 'DOJO-GLASS-EXAM 10/10 pass', '2026-12-08T21:20:00'));
+  const { ctx, sent } = makeCtx({ rows, sheets: { '免許': new Sheet([
+    ['番号', '名前', 'サービス', 'ロン君の承諾の日', '五木田さんのOK', '有効', 'メモ', '書き方', '動画を送った日'],
+    ['', '', '', '', '', '', '', '書き方…', ''],
+    ['1', 'ロン', 'GLASS', '2026-12-07', true, true, '', '', ''],
+    ['3', 'ティヌン', 'HEADLIGHT', '2026-12-09', '', '', '', '', ''],
+    ['3', 'ティヌン', 'GLASS', '2026-12-09', '', '', '', '', '2026-12-10'],
+    ['3', 'ティヌン', 'POLISH', '2026-12-09', '', 'FALSE', '', '', '']
+  ]) } });
+  const list = JSON.parse(JSON.stringify(ctx.trainingLicenseWait_()));
+  assert.deepEqual(list.map((x) => x.no + ' ' + x.svc + ' ' + x.stage), ['2 GLASS ron', '3 GLASS gokita', '3 HEADLIGHT video']);
+  const html = ctx.trainingFbSendLicenseWait_(false);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chatId, '-100999'); assert.equal(sent[0].o.message_thread_id, 77);
+  assert.match(html, /ナビン<\/b>：GLASS のテスト合格（12\/8）[\s\S]*ロン君の承諾を待っています/);
+  assert.match(html, /ティヌン<\/b>：HEADLIGHT[\s\S]*施工の動画を待っています/);
+  assert.match(html, /ティヌン<\/b>：GLASS[\s\S]*動画 済み（12\/10）[\s\S]*五木田さんの確認を待っています/);
+  assert.ok(!html.includes('ロン</b>') && !html.includes('POLISH'));
+});
+
+test('DOJO の免許：待っているものが無い日は送らない・朝の配信に1日1回だけ入る', () => {
+  const a = makeCtx();
+  assert.equal(a.ctx.trainingFbSendLicenseWait_(false), '');
+  assert.equal(a.sent.length, 0);
+  const rows = sampleRows();
+  rows.push(rec('2', 'STAFF-006', 'exam_done', 'DOJO-GLASS-EXAM 9/10 pass', '2026-12-08T20:00:00'));
+  const b = makeCtx({ rows, now: '2026-12-10T09:05:00+09:00', props: { TRAINING_FEEDBACK_ON: '1', TRAINING_FB_LAST_NOTES: '2026-12-09', TRAINING_FB_LAST_REVIEW: '2026-12-09' } });
+  b.ctx.maybeSendTrainingFeedback_(); b.ctx.maybeSendTrainingFeedback_();
+  assert.equal(b.sent.filter((s) => /DOJO の免許/.test(s.text)).length, 1);
+});
