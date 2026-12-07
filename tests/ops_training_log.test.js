@@ -306,3 +306,74 @@ test('版だけ聞く（check）：版が違っても中身は返さない・丸
   assert.equal(ctx.trainingApp_({ s: '2', k: keyOf('1'), check: true }).error, 'BAD_KEY');
   assert.equal(typeof ctx.trainingApp_({ s: '2', k: keyOf('2'), have: 'old-version' }).html, 'string', 'check が無ければ今までどおり丸ごと返す');
 });
+
+// ── DOJO（技術編）を同じ受け口で配る（2026-12-07）──
+function dojoCtx(extra) {
+  const t = makeCtx(Object.assign({ appHtml: APP_HTML, props: { TRAINING_DOJO_FILE_ID: 'dojo-file' } }, extra || {}));
+  t.sheets['人'].rows = [['番号', 'スタッフID', '名前', '有効', '教える人', 'DOJO'], ['1', 'STAFF-001', 'ロン', 'TRUE', 'TRUE', 'TRUE'], ['2', 'STAFF-006', 'ナビン', true, '', ''], ['3', 'STAFF-008', 'ティヌン', 'TRUE', '', 'FALSE']];
+  return t;
+}
+
+test('DOJO：「人」タブの DOJO が TRUE の人にだけ返す・知らないアプリ名は断る・NYUMON は今までどおり', () => {
+  const { ctx } = dojoCtx();
+  const ron = ctx.trainingApp_({ app: 'dojo', s: '1', k: keyOf('1') });
+  assert.equal(ron.ok, true);
+  assert.equal(ron.html, APP_HTML);
+  assert.deepEqual(plain(ron.lic), { ok: [], at: '' });
+  assert.deepEqual(plain(ctx.trainingApp_({ app: 'dojo', s: '2', k: keyOf('2') })), { ok: false, error: 'NOT_ALLOWED' });
+  assert.deepEqual(plain(ctx.trainingApp_({ app: 'dojo', s: '3', k: keyOf('3') })), { ok: false, error: 'NOT_ALLOWED' });
+  assert.equal(ctx.trainingApp_({ app: 'dojo', s: '1', k: keyOf('2') }).error, 'BAD_KEY');
+  assert.equal(ctx.trainingApp_({ app: 'other', s: '1', k: keyOf('1') }).error, 'UNKNOWN_APP');
+  const ny = ctx.trainingApp_({ s: '2', k: keyOf('2') });
+  assert.equal(ny.ok, true);
+  assert.equal('lic' in ny, false, 'NYUMON の返事に承諾は入れない');
+  assert.equal(ctx.trainingApp_({ app: 'nyumon', s: '2', k: keyOf('2') }).ok, true);
+});
+
+test('DOJO：置き場がまだ決まっていなければ NOT_READY（NYUMON の中身を返したりしない）', () => {
+  const t = dojoCtx();
+  delete t.props.TRAINING_DOJO_FILE_ID;
+  assert.deepEqual(plain(t.ctx.trainingApp_({ app: 'dojo', s: '1', k: keyOf('1') })), { ok: false, error: 'NOT_READY' });
+  assert.equal(t.drive.reads, 0);
+});
+
+test('DOJO：版の印は NYUMON と別に覚える・版だけ聞いても承諾は返す', () => {
+  const { ctx, cacheStore } = dojoCtx();
+  const d = ctx.trainingApp_({ app: 'dojo', s: '1', k: keyOf('1') });
+  assert.ok(cacheStore.trn_dojo_v);
+  assert.equal(cacheStore.trn_app_v, undefined);
+  const same = plain(ctx.trainingApp_({ app: 'dojo', s: '1', k: keyOf('1'), have: d.v, check: true }));
+  assert.deepEqual(same, { ok: true, same: true, v: d.v, lic: { ok: [], at: '' } });
+  const diff = plain(ctx.trainingApp_({ app: 'dojo', s: '1', k: keyOf('1'), have: 'old', check: true }));
+  assert.equal(diff.same, false);
+  assert.ok(diff.lic && !('html' in diff));
+});
+
+test('DOJO の承諾：承諾の日と五木田さんの OK がそろった行だけ・決まったサービス名だけ・ほかの人の行は混ぜない', () => {
+  const t = dojoCtx();
+  const head = ['番号', '名前', 'サービス', 'ロン君の承諾の日', '五木田さんのOK', '有効', 'メモ'];
+  t.sheets['免許'] = new FakeSheet([head,
+    ['1', 'ロン', 'GLASS', '2026-12-10', 'TRUE', '', ''],
+    ['1', 'ロン', 'headlight', '2026-12-12', true, 'TRUE', ''],
+    ['1', 'ロン', 'POLISH', '2026-12-12', '', '', '五木田さんの OK がまだ'],
+    ['1', 'ロン', 'MAGIC', '', 'TRUE', '', '承諾の日がまだ'],
+    ['1', 'ロン', 'DEEP-POLISH', '2026-12-13', 'TRUE', 'FALSE', '止めた'],
+    ['1', 'ロン', 'REPAIR', '2026-12-13', 'TRUE', '', '決まった名前に無い'],
+    ['1', 'ロン', 'GLASS', '2026-12-20', 'TRUE', '', '同じサービスの2行目'],
+    ['2', 'ナビン', 'POLISH', '2026-12-13', 'TRUE', '', '']]);
+  const r = t.ctx.trainingApp_({ app: 'dojo', s: '1', k: keyOf('1'), have: 'x', check: true });
+  assert.deepEqual(plain(r.lic), { ok: ['GLASS', 'HEADLIGHT'], at: '2026-12-12' });
+});
+
+test('リンクの送信：DOJO の行は、DOJO が TRUE の人にだけ・送り先がある時だけ。NYUMON の行と別々に送る', () => {
+  const rows = [['STAFF-001', 'ロン', 'NYUMON（教育アプリ）', '未', '', '送る', '', '', '', ''], ['STAFF-001', 'ロン', 'DOJO（技術編）', '未', '', '送る', '', '', '', ''], ['STAFF-006', 'ナビン', 'DOJO（技術編）', '未', '', '送る', '', '', '', '']];
+  const a = dojoCtx({ keyRows: rows, props: { TRAINING_DOJO_FILE_ID: 'dojo-file', TRAINING_APP_URL: 'https://example.invalid/nyumon/', TRAINING_DOJO_URL: 'https://example.invalid/dojo/' } });
+  const r = plain(a.ctx.trainingLinkSendMarked());
+  assert.deepEqual(r, { sent: 2, skipped: 1 });
+  assert.equal(a.sent.length, 2);
+  assert.ok(a.sent[0].text.includes('SAMURAI NYUMON') && a.sent[0].text.includes('https://example.invalid/nyumon/?s=1&k='));
+  assert.ok(a.sent[1].text.includes('SAMURAI DOJO') && a.sent[1].text.includes('https://example.invalid/dojo/?s=1&k='));
+  assert.ok(!a.logs.join(' ').includes(keyOf('1')), '鍵はログに出さない');
+  const b = dojoCtx({ keyRows: rows.slice(1, 2), props: { TRAINING_DOJO_FILE_ID: 'dojo-file', TRAINING_APP_URL: 'https://example.invalid/nyumon/' } });
+  assert.deepEqual(plain(b.ctx.trainingLinkSendMarked()), { sent: 0, skipped: 1 }, 'DOJO の送り先がまだ無ければ送らない');
+});
