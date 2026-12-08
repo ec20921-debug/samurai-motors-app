@@ -254,6 +254,19 @@ function doPost(e) {
         }));
       }
 
+      // ── 現場アプリ「在庫」タブ（棚卸し・2026-12-08・FieldInventory.gs） ──
+      case 'inventory_list': {
+        const chatId = String(body.chatId || '');
+        if (!chatId) return jsonOut({ ok: false, error: 'MISSING_CHAT_ID' });
+        return jsonOut(inventoryList_(chatId));
+      }
+
+      case 'inventory_submit': {
+        const chatId = String(body.chatId || '');
+        if (!chatId) return jsonOut(withClientId_({ ok: false, error: 'MISSING_CHAT_ID' }, body));
+        return jsonOut(withClientId_(inventorySubmit_(chatId, { counts: body.counts, at: body.at }, String(body.client_id || '')), body));
+      }
+
       // ── 車屋提携 営業ログミニアプリ（saleslog-internal.html） ──
       case 'saleslog_shops': {
         const chatId = String(body.chatId || '');

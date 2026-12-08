@@ -116,6 +116,7 @@ test('日報の中では本日の売上のすぐ下に出る', () => {
     sendMessage: (bot, chatId, text) => sent.push(text),
     PropertiesService: { getScriptProperties: () => ({ getProperty: () => null, setProperty: () => {} }) },
     readSystemChangesForDate_: () => [],
+    buildInventorySection_: () => '',   // 金曜の在庫欄（2026-12-08 再開・中身は ops_field_inventory.test.js）
     buildSystemChangesSection_: () => '',
     buildOsoujiSection_: () => '',
     buildNihongoSection_: () => ''

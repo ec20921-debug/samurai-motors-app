@@ -68,10 +68,9 @@ function sendDailyReport() {
   const staffSection = [buildOsoujiSection_(ppToday), buildNihongoSection_(ppToday)].filter(function(x) { return x; }).join('\n').substring(0, 700);
   const salesLogSection = buildSalesLogSection_(ppToday); // 車屋営業状況（2026-07-26 Daisuke 要望）
   const changesSection = buildSystemChangesSection_(ppToday); // 本日のシステム変更（2026-10-31 Daisuke 要望・SystemChangeLog.gs）
-  // ⏸ 2026-10-31: 在庫セクション（金曜の棚卸し）一時停止（Daisuke「在庫の部分はまだしっかりできてないので通知なしに」）
-  // 在庫の運用が整ったら下記1行のコメントを外す（InventoryManager.gs の buildInventorySection_ はそのまま）:
-  //   const inventorySection = buildInventorySection_(ppToday); // 金曜のみ: 在庫の少ない品目（2026-09-27 Daisuke 指示）
-  const inventorySection = '';
+  // 在庫セクション（金曜のみ・少ない品目と今週の棚卸しの有無）。2026-10-31 に一時停止 → 2026-12-08 再開
+  //   （Daisuke「ペーパー、スポンジの在庫棚卸しを1週間に一回」→ 現場アプリに在庫タブ・FieldInventory.gs）
+  const inventorySection = buildInventorySection_(ppToday); // InventoryManager.gs
   // ⏸ 2026-05-21: タスクセクション一時停止 (ユーザー要望「日次アラートうざい」)
   // タスク機能の運用を整理 → 再開時に下記2行のコメントを外す:
   //   const taskSection = buildTaskSection_();
@@ -101,7 +100,7 @@ function sendDailyReport() {
 
   sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, text, sendOpts);
   if (changesSeparately) sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, changesSection, sendOpts);
-  Logger.log('📤 日報送信完了 (JST ' + jstToday + ') [タスク・在庫セクション停止中]' + (changesSeparately ? '（システム変更は続きのメッセージ）' : ''));
+  Logger.log('📤 日報送信完了 (JST ' + jstToday + ') [タスクセクション停止中]' + (changesSeparately ? '（システム変更は続きのメッセージ）' : ''));
 }
 
 const DAILY_REPORT_MAX_CHARS_ = 4000; // Telegram の 4096 字に少し余裕

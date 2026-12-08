@@ -7,7 +7,7 @@
  *   - 予約0・訪問0・未計上なし → sendMessage を呼ばない
  *   - 予約が1件でも／訪問が1件でも／未計上があれば → 送る
  *   - 予約や営業ログが読めない時 → 送る（不具合を日報で見えるようにする）
- *   - 在庫セクションは組み立てに入らない（2026-10-31 停止）
+ *   - 在庫セクションは金曜だけ中身が入る（2026-10-31 停止 → 2026-12-08 再開。中身は buildInventorySection_ 側）
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -34,7 +34,7 @@ function makeCtx(opts) {
     visitRowToApi_: (o) => o,
     // 他のセクションは中身を見ないので固定の文字列に
     buildManualJobUncountedSection_: () => opts.uncounted,
-    buildInventorySection_: () => { throw new Error('在庫セクションは呼ばれないはず'); },
+    buildInventorySection_: () => opts.inventory || '',
     // 本日のシステム変更（SystemChangeLog.gs）
     readSystemChangesForDate_: () => opts.changes,
     buildSystemChangesSection_: () => (opts.changes.length ? '🛠 <b>本日のシステム変更</b>（' + opts.changes.length + '件）\n　' + opts.changes.map((c) => c.emoji + ' ' + c.text).join('\n　') : ''),
@@ -71,7 +71,7 @@ test('予約が1件でもあれば送る（曜日は見ない・日曜でも）'
   assert.equal(sent.length, 1);
   assert.match(sent[0].text, /日報 2026-11-01 \(Sun\)/);
   assert.match(sent[0].text, /合計: <b>\$12\.00<\/b>/);
-  assert.doesNotMatch(sent[0].text, /在庫/);
+  assert.doesNotMatch(sent[0].text, /在庫/);   // 日曜＝在庫の欄は空
   assert.equal(sent[0].o.message_thread_id, 77);
 });
 
@@ -135,4 +135,14 @@ test('予約や営業ログが読めない時は送る（不具合を隠さな�
   r.ctx.sendDailyReport();
   assert.equal(r.sent.length, 1);
   assert.deepEqual(JSON.parse(JSON.stringify(r.ctx.dailyReportActivity_('2026-11-01'))), { bookings: 0, visits: -1, changes: 0 });
+});
+
+test('在庫の欄（金曜）が返ってきたら日報に入る。それだけでは日報を送る理由にしない', () => {
+  const sec = '📦 <b>在庫（金曜の棚卸し）</b>\n🟢 少ない品目はありません（20品目）';
+  const a = makeCtx({ bookings: [BK], inventory: sec });
+  a.ctx.sendDailyReport();
+  assert.match(a.sent[0].text, /在庫（金曜の棚卸し）/);
+  const b = makeCtx({ inventory: sec });
+  b.ctx.sendDailyReport();
+  assert.equal(b.sent.length, 0);
 });

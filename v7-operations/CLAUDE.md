@@ -21,6 +21,7 @@ v7（顧客対応系）とは**完全に別の GAS・別の Bot**。互いに参
 | 秘書 dots（ドッちゃん） | DotsDigestBridge（メール受け取り・管理グループ通知）/ DotsState（状態・ロック）/ DotsDailyReport（「日報」タブ・未着の警告）/ DotsReportItems（「日報明細」タブ）/ DotsSetup（セットアップ）— 手順: docs/DOTS_SECRETARY_SETUP.md |
 | 現場の声 | FieldVoiceRelay（ドっちゃんのスプレッドシート「会話記録」タブの、まだ送っていない行を原文のまま日報トピックへ・3分おきに見て、書き終えた行（前回と中身が同じ行）と書き足しをすぐ送る〈11/14 夜に「まとめて」から変更〉・シートの ID は Script Property `FIELD_VOICE_SPREADSHEET_ID`〈コードやドキュメントに書かない〉・2026-11-14） |
 | 経費 | ExpenseManager / ExpenseSync / RoutineExpense |
+| 在庫 | InventoryManager（金曜の日報の在庫欄）/ FieldInventory（現場アプリ「在庫」タブの一覧と棚卸しの記録・金曜 16:00 の担当へのリマインド・2026-12-08）。品目の正本は在庫管理GSS「在庫マスター」（ID は業務GSS「設定」の「在庫管理GSS ID」） |
 | 経営・レポート | Dashboard / ExecDashboard / ExecChat / ReportManager |
 | 渉外・キャンペーン | PartnerManager / JetroCampaignManager / WaterRepellentManager / SalesLogManager（車屋提携 営業ログ・書込先は v7 Database「営業ログ」タブ） / ScoutSupabase（SCOUT を速く開くための Supabase の読み取り用の写しと通行証・2026-11-07・手順 docs/SCOUT_SUPABASE.md）/ PartnerLangOps（車屋のグループへの通知の言語・月次レポートの言語〈月次レポートは 2026-10-31〜 グループへは停止中〉・2026-10-26） |
 | セットアップ | Setup（本番ファイル扱い、push される） |
