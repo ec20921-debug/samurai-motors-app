@@ -105,3 +105,28 @@ test('同じ人の FIELD の行が2つあっても送るのは1通・名簿の�
   assert.equal(sentMsgs.length, 1);
   assert.equal(cleared.n, 1);
 });
+
+test('appLinkSendMarked：STAFF・NIHONGO の行に「送る」と書いた人にだけ、入口のアドレスを送る（鍵は付かない）', () => {
+  const { ctx, grid, sentMsgs, logs } = makeCtx([
+    ['STAFF-008', 'ティヌン', 'FIELD（現場アプリ）', '未', '', '送る', '', '', '', ''],
+    ['STAFF-008', 'ティヌン', 'STAFF（スタッフ名鑑）', '未', '', '送る', '', '', '', ''],
+    ['STAFF-008', 'ティヌン', 'NIHONGO（日本語アプリ）', '要確認', '', '送る', '', '', '', ''],
+    ['STAFF-008', 'ティヌン', 'NYUMON（教育アプリ）', '未', '', '送る', '', '', '', ''],
+    ['STAFF-006', 'ナビン', 'NIHONGO（日本語アプリ）', '要確認', '', '', '', '', '', ''],
+    ['STAFF-999', 'いない人', 'NIHONGO（日本語アプリ）', '未', '', '送る', '', '', '', '']
+  ]);
+  assert.deepEqual(plain(ctx.appLinkSendMarked()), { sent: 2, skipped: 1 });
+  assert.equal(sentMsgs.length, 2);
+  assert.ok(sentMsgs.every((m) => m.chatId === '8989198556' && m.bot === 'internal' && m.options.link_preview_options.is_disabled === true));
+  assert.match(sentMsgs[0].text, /^📲 STAFF — Chey Kungsamrach\nhttps:\/\/ec20921-debug\.github\.io\/samurai-staff-web\/\n/);
+  assert.match(sentMsgs[1].text, /^📲 NIHONGO — Chey Kungsamrach\nhttps:\/\/ec20921-debug\.github\.io\/samurai-nihongo\/\n/);
+  assert.ok(sentMsgs.every((m) => !/[?&]k=/.test(m.text)));
+  assert.equal(grid[2][5], '2026-11-19'); assert.equal(grid[2][6], '勤務Bot（本人の Telegram へ）');
+  assert.equal(grid[3][5], '2026-11-19');
+  assert.equal(grid[1][5], '送る');   // FIELD の行はさわらない（fieldLinkSendMarked の仕事）
+  assert.equal(grid[4][5], '送る');   // NYUMON の行はさわらない（trainingLinkSendMarked の仕事）
+  assert.equal(grid[5][5], '');       // 印のない人には送らない
+  assert.equal(grid[6][5], '送る');   // 名簿にいない人は印を残す
+  assert.ok(logs.some((l) => /appLinkSendMarked: 送った=2 送れなかった=1/.test(l)));
+});
+

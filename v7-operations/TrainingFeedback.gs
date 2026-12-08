@@ -23,6 +23,7 @@ const TRAINING_FB_DAILY_ON_PROP_ = 'TRAINING_FB_DAILY_ON';   // '1' のときだ
 const TRAINING_FB_DAILY_PROP_ = 'TRAINING_FB_LAST_DAILY';
 const TRAINING_FB_REVIEW_PROP_ = 'TRAINING_FB_LAST_REVIEW';
 const TRAINING_FB_NOTES_PROP_ = 'TRAINING_FB_LAST_NOTES';
+const TRAINING_FB_LIC_PROP_ = 'TRAINING_FB_LAST_LIC';       // 「DOJO の免許 — いま止まっている所」を送った日
 const TRAINING_Q_SHEET_ = '問題';
 const TRAINING_FB_TZ_ = 'Asia/Phnom_Penh';
 const TRAINING_FB_REVIEW_DAYS_ = 3;
@@ -332,6 +333,10 @@ function maybeSendTrainingFeedback_() {
     props.setProperty(TRAINING_FB_NOTES_PROP_, today);
     trainingFbSendNotes_(today, false);
   }
+  if (props.getProperty(TRAINING_FB_LIC_PROP_) !== today) {
+    props.setProperty(TRAINING_FB_LIC_PROP_, today);
+    trainingFbSendLicenseWait_(false);
+  }
   const last = String(props.getProperty(TRAINING_FB_REVIEW_PROP_) || '');
   const lastMs = /^\d{4}-\d{2}-\d{2}$/.test(last) ? new Date(last + 'T12:00:00+07:00').getTime() : 0;
   const todayMs = new Date(today + 'T12:00:00+07:00').getTime();
@@ -339,6 +344,90 @@ function maybeSendTrainingFeedback_() {
     props.setProperty(TRAINING_FB_REVIEW_PROP_, today);
     trainingFbSendReview_(now, false);
   }
+}
+
+// ================================================================
+// DOJO の免許 — いま、どこで止まっているか（2026-12-07 五木田さん「返事その4への答え」）
+//   流れ：① DOJO でサービスのテストに合格 → ② ロン君が実技を見て承諾 → ③ 施工の動画（3〜5分）を Telegram で送る
+//         → ④ 五木田さんが動画を見て OK → ⑤ 鈴木さんが「免許」タブに書く（五木田さんのOK が TRUE の行だけ有効）
+//   「免許」タブの列：ロン君の承諾の日／動画を送った日／五木田さんのOK。途中の段階も、同じ1行に書き足していく
+//   毎朝、まだ有効になっていない分だけを管理グループへ出す。待っているものが無い日は送らない
+// ================================================================
+function trainingLicenseWait_() {
+  const ss = trainingSs_(), people = trainingPeople_();
+  const cell = function (v) { return Object.prototype.toString.call(v) === '[object Date]' ? Utilities.formatDate(v, OPS_TZ, 'yyyy-MM-dd') : String(v == null ? '' : v).trim(); };
+  const yes = function (v) { return v === true || String(v).trim().toUpperCase() === 'TRUE'; };
+  const items = {};   // '番号|サービス' → { no, svc, pass, day, video, ok, off }
+  const at = function (no, svc) { const k = no + '|' + svc; return items[k] || (items[k] = { no: no, svc: svc, pass: '', day: '', video: '', ok: false, off: false }); };
+  // ① テストの合格（基本テスト …-BASIC-EXAM は入れない）
+  const rec = ss.getSheetByName(TRAINING_REC_SHEET_);
+  if (rec && rec.getLastRow() >= 2) {
+    const last = rec.getLastRow(), from = Math.max(2, last - TRAINING_FB_SCAN_ROWS_ + 1);
+    const vals = rec.getRange(from, 1, last - from + 1, TRAINING_REC_HEADERS_.length).getValues();
+    for (let i = 0; i < vals.length; i++) {
+      if (String(vals[i][3]).trim() !== 'exam_done') continue;
+      const m = /^DOJO-([A-Z-]+?)-EXAM\s+\d+\s*\/\s*\d+\s+pass\b/i.exec(String(vals[i][4]).trim());
+      if (!m) continue;
+      const svc = m[1].toUpperCase();
+      if (TRAINING_LICENSE_SERVICES_[svc] !== true) continue;
+      const it = at(String(vals[i][1]).trim(), svc);
+      if (!it.pass) it.pass = trainingFbRowDay_(vals[i][0], vals[i][5]);
+    }
+  }
+  // ②〜④ 「免許」タブ
+  const lic = ss.getSheetByName(TRAINING_LICENSE_SHEET_);
+  if (lic) {
+    const vals = lic.getDataRange().getValues();
+    const head = (vals[0] || []).map(function (h) { return String(h).trim(); });
+    const cNo = head.indexOf('番号'), cSvc = head.indexOf('サービス'), cDay = head.indexOf('ロン君の承諾の日'), cVid = head.indexOf('動画を送った日'), cOk = head.indexOf('五木田さんのOK'), cOn = head.indexOf('有効');
+    if (cNo >= 0 && cSvc >= 0) {
+      for (let r = 1; r < vals.length; r++) {
+        const no = cell(vals[r][cNo]), svc = cell(vals[r][cSvc]).toUpperCase();
+        if (!no || TRAINING_LICENSE_SERVICES_[svc] !== true) continue;
+        const it = at(no, svc);
+        if (cDay >= 0 && cell(vals[r][cDay])) it.day = cell(vals[r][cDay]);
+        if (cVid >= 0 && cell(vals[r][cVid])) it.video = cell(vals[r][cVid]);
+        if (cOk >= 0 && yes(vals[r][cOk])) it.ok = true;
+        if (cOn >= 0 && cell(vals[r][cOn]).toUpperCase() === 'FALSE') it.off = true;
+      }
+    }
+  }
+  return Object.keys(items).map(function (k) { return items[k]; }).filter(function (it) {
+    if (!people[it.no] || !people[it.no].active || it.off) return false;
+    if (it.ok && it.day) return false;             // もう有効
+    return !!(it.pass || it.day || it.video || it.ok);
+  }).map(function (it) {
+    // 五木田さんのOK だけ先に入っている行は「承諾の日」が空＝まだ開かないので、そう書く
+    it.stage = it.ok ? 'need_day' : it.video ? 'gokita' : it.day ? 'video' : 'ron';
+    it.name = people[it.no].name || ('番号' + it.no);
+    return it;
+  }).sort(function (a, b) { return (Number(a.no) - Number(b.no)) || (a.svc < b.svc ? -1 : 1); });
+}
+
+function trainingFbLicenseWaitHtml_(list) {
+  if (!list.length) return '';
+  const E = trainingFbEsc_, md = function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d) ? Number(d.substring(5, 7)) + '/' + Number(d.substring(8, 10)) : d; };
+  const lines = ['🥋 <b>DOJO の免許 — いま止まっている所</b>'];
+  list.forEach(function (it) {
+    const who = '<b>' + E(it.name) + '</b>：' + E(it.svc);
+    if (it.stage === 'ron') lines.push('', '① ' + who + ' のテスト合格' + (it.pass ? '（' + md(it.pass) + '）' : '') + '\n　→ <b>ロン君の承諾を待っています</b>（実技を見て、ここに「' + E(it.name) + ' ' + E(it.svc) + ' OK」と書く）');
+    else if (it.stage === 'video') lines.push('', '② ' + who + '　ロン君の承諾 済み（' + E(md(it.day)) + '）\n　→ <b>施工の動画を待っています</b>（3〜5分に撮って、Telegram で送る）');
+    else if (it.stage === 'gokita') lines.push('', '③ ' + who + '　動画 済み（' + E(md(it.video)) + '）\n　→ <b>五木田さんの確認を待っています</b>');
+    else lines.push('', '④ ' + who + '　五木田さんの OK 済み\n　→ 「免許」タブの「ロン君の承諾の日」が空です（入れると免許が開きます）');
+  });
+  lines.push('', '※ 進んだら、記録のシート「免許」タブの同じ行に日付を書き足します（書くのは鈴木）。五木田さんの OK が TRUE になった行だけ、免許が開きます。');
+  return lines.join('\n');
+}
+
+function trainingFbSendLicenseWait_(dryRun) {
+  const html = trainingFbLicenseWaitHtml_(trainingLicenseWait_());
+  if (!html || dryRun) return html;
+  const cfg = getConfig();
+  if (cfg.adminGroupId && cfg.adminDailyReportThreadId) {
+    const res = sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, html, { parse_mode: 'HTML', message_thread_id: Number(cfg.adminDailyReportThreadId), disable_web_page_preview: true });
+    Logger.log((res && res.ok ? '📤 ' : '❌ ') + 'DOJO の免許・止まっている所（管理グループ）');
+  }
+  return html;
 }
 
 /** 始める（GAS エディタから実行）。次のふりかえりは3日後 */
@@ -372,6 +461,7 @@ function trainingFeedbackPreview() {
   r.teach.forEach(function (x) { Logger.log('— 教える人へ → ' + x.staffId + '\n' + x.text); });
   Logger.log('— 管理グループへ\n' + r.review);
   Logger.log('— 管理グループへ（今日のスタッフの声）\n' + (trainingFbSendNotes_(trainingFbDay_(now), true) || '（今日は無し）'));
+  Logger.log('— 管理グループへ（DOJO の免許・止まっている所）\n' + (trainingFbSendLicenseWait_(true) || '（待っているものは無し）'));
   return { daily: d.length, teach: r.teach.length };
 }
 

@@ -25,8 +25,9 @@
  *   トピック: Script Property「OSOUJI_THREAD_ID」。無ければ日報トピックへ送る
  */
 
+// 2026-12-07: 現場アプリ（FIELD）の出退勤タブの中で開いた分は、本人の専用リンクの鍵で確かめる（スマホごとの確認コードは要らない）
 const OSOUJI_REC_SHEET_ = 'おそうじ記録';
-const OSOUJI_REC_HEADERS_ = ['受信日時', '日付', '端末', '名前', 'スタッフID', '場所', '種類', '時刻', '分', 'できた数', '全部の数', '写真ID', '記録ID'];
+const OSOUJI_REC_HEADERS_ = ['受信日時', '日付', '端末', '名前', 'スタッフID', '場所', '種類', '時刻', '分', 'できた数', '全部の数', '写真ID', '記録ID', 'コメント'];
 const OSOUJI_DEV_SHEET_ = 'おそうじ端末';
 const OSOUJI_DEV_HEADERS_ = ['端末（照合用）', '名前', 'スタッフID', 'はじめて届いた日時', '最後に届いた日時', '確認コード', 'メモ'];
 const OSOUJI_THREAD_PROP_ = 'OSOUJI_THREAD_ID';
@@ -81,6 +82,34 @@ function osoujiSendPhotoBlob_(blob, caption, silent) {
   }
 }
 
+/** 「前」（もう届いている写真の file_id）と「後」（今届いた写真）を1組にして送る（通知なし）。だめな時は { ok:false } */
+function osoujiSendPairBlob_(beforeFileId, blob, caption) {
+  const token = getBotToken(BOT_TYPE.INTERNAL);
+  const tg = osoujiSendTarget_();
+  if (!token || !tg.chatId) return { ok: false, error: 'NO_TARGET' };
+  const payload = { chat_id: String(tg.chatId), disable_notification: 'true', after: blob,
+    media: JSON.stringify([{ type: 'photo', media: String(beforeFileId), caption: caption }, { type: 'photo', media: 'attach://after' }]) };
+  if (tg.threadId) payload.message_thread_id = String(tg.threadId);
+  try {
+    const res = UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/sendMediaGroup', { method: 'post', payload: payload, muteHttpExceptions: true });
+    const data = JSON.parse(res.getContentText());
+    if (!data.ok) Logger.log('⚠️ おそうじ: sendMediaGroup 失敗 code=' + res.getResponseCode() + ' ' + String(data.description || ''));
+    return data;
+  } catch (err) {
+    Logger.log('❌ おそうじ: sendMediaGroup 例外 ' + String(err).replace(/bot[^/]+\//g, 'bot***/').substring(0, 200));
+    return { ok: false, error: 'TG_FAIL' };
+  }
+}
+
+/** コメントの日本語訳（機械の訳）。もう日本語のとき・訳せないときは '' */
+function osoujiNoteJa_(note) {
+  if (/[\u3040-\u30ff\u4e00-\u9fff]/.test(note)) return '';
+  try {
+    const ja = String(LanguageApp.translate(String(note), '', 'ja') || '').trim().substring(0, 300);
+    return ja && ja !== note ? ja : '';
+  } catch (e) { return ''; }
+}
+
 function osoujiSendText_(text, silent) {
   const tg = osoujiSendTarget_();
   const opts = { disable_web_page_preview: true };
@@ -100,7 +129,8 @@ function osoujiClean_(body) {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(device)) return { error: 'INVALID_DEVICE' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: 'INVALID_DATE' };
   if (!room || room.length > 20 || /[<>=\n\r]/.test(room)) return { error: 'INVALID_ROOM' };
-  if (w !== 'a' && w !== 'b') return { error: 'INVALID_KIND' };
+  if (w !== 'a' && w !== 'b' && w !== 'f') return { error: 'INVALID_KIND' };   // f＝気になる所（写真＋コメント・2026-12-07）
+  const note = w === 'f' ? String(body.note || '').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').trim().substring(0, 500) : '';
   if (!isFinite(t) || Math.abs(Date.now() - t) > 3 * dayMs) return { error: 'INVALID_TIME' };
   // 日付は今日の前後2日まで（古い・先の日付を名乗る送信は受けない）
   const sent = new Date(date + 'T12:00:00+07:00').getTime();
@@ -110,7 +140,7 @@ function osoujiClean_(body) {
   const lap = Math.max(0, Math.min(600, Math.floor(Number(body.lap) || 0)));
   const span = Math.max(0, Math.min(1440, Math.floor(Number(body.span) || 0)));
   const hash = osoujiDeviceHash_(device);
-  return { hash: hash, date: date, room: room, w: w, t: t, total: total, done: done, lap: lap, span: span,
+  return { hash: hash, date: date, room: room, w: w, t: t, total: total, done: done, lap: lap, span: span, note: note,
            recId: hash.substring(0, 8) + '_' + date + '_' + room + '_' + w + '_' + Math.floor(t) };
 }
 
@@ -181,6 +211,19 @@ function osoujiRegisterPending_(hash) {
 }
 
 /**
+ * 現場アプリ（FIELD）の専用リンクの鍵が合い、名簿にいる人なら { name, staffId }。ほかは null
+ * （FIELD の出退勤タブの中でおそうじを開いたとき、アプリが chatId と k を付けて送る）
+ */
+function osoujiStaffByLink_(body) {
+  const chatId = String(body.chatId || ''), k = String(body.k || '');
+  if (!/^-?\d{4,20}$/.test(chatId) || !k || k.length > 64) return null;
+  if (!fieldLinkKeyOk_(chatId, k)) return null;
+  const s = findStaffByChatId(chatId);
+  if (!s) return null;
+  return { name: String(s.nameEn || s.nameJp || s.staffId || ''), staffId: String(s.staffId || '') };
+}
+
+/**
  * 写真を1枚受け取る
  * @return {{ok:boolean, error?:string, dup?:boolean, code?:string}}
  *   DEVICE_PENDING・TG_FAIL・BUSY・SERVER はアプリが後で送り直す。INVALID_*・RATE_LIMIT は送り直さない
@@ -192,8 +235,9 @@ function osoujiPhoto_(body) {
     const img = shopPhotoDecode_(body.img);
     if (!img || img.tooBig || !img.bytes || img.bytes.length > OSOUJI_MAX_BYTES_ || img.bytes.length < 100) return { ok: false, error: 'INVALID_IMAGE' };
 
-    // ① このスマホは認めてあるか（ロックなし）
-    const who = osoujiAllowed_()[c.hash];
+    // ① 誰の写真か（ロックなし）。現場アプリ（FIELD）の中から届いた分は、本人の専用リンクの鍵で確かめる（2026-12-07）
+    //    鍵が無い・合わない・名簿にいない時は、今までどおり「認めたスマホ」かどうかで見る
+    const who = osoujiStaffByLink_(body) || osoujiAllowed_()[c.hash];
     if (!who) return osoujiRegisterPending_(c.hash);
 
     const cache = CacheService.getScriptCache();
@@ -207,11 +251,13 @@ function osoujiPhoto_(body) {
       const last = recSheet.getLastRow();
       const from = Math.max(2, last - OSOUJI_RECENT_ROWS_ + 1);
       const recVals = last >= 2 ? recSheet.getRange(from, 1, last - from + 1, OSOUJI_REC_HEADERS_.length).getValues() : [];
-      let today = 0, finishedBefore = false;
+      let today = 0, finishedBefore = false, beforeId = '';
       for (let r = 0; r < recVals.length; r++) {
         if (String(recVals[r][12]) === c.recId) return { ok: true, dup: true };
         if (String(recVals[r][2]) === c.hash && osoujiDateStr_(recVals[r][1]) === c.date) {
           today++;
+          // 同じ場所の「前」の写真（撮り直しは最後の分）＝「後」が届いた時に、前→後 を並べて出す
+          if (String(recVals[r][5]) === c.room && String(recVals[r][6]) === '前' && recVals[r][11]) beforeId = String(recVals[r][11]);
           if (Number(recVals[r][10]) > 0 && Number(recVals[r][9]) >= Number(recVals[r][10])) finishedBefore = true;
         }
       }
@@ -219,22 +265,35 @@ function osoujiPhoto_(body) {
 
       // ③ 写真を送る
       const hm = Utilities.formatDate(new Date(c.t), OPS_TZ, 'H:mm');
-      const kind = c.w === 'a' ? '後' : '前';
-      const caption = '🧹 ' + c.room + '（' + kind + '）' + hm +
-        (c.w === 'a' && c.lap ? '・' + c.lap + '分' : '') +
-        (c.w === 'a' && c.total ? '　' + c.done + '/' + c.total : '') + '\n' + who.name;
+      const kind = c.w === 'a' ? '後' : (c.w === 'f' ? '気になる所' : '前');
       const blob = Utilities.newBlob(img.bytes, img.mime, 'osouji_' + c.date + '_' + c.w + '.jpg');
-      const res = osoujiSendPhotoBlob_(blob, caption, true);
+      let res = null, pair = false;
+      if (c.w === 'f') {
+        // 気になる所：コメントつき・通知あり。日本語でないコメントには、機械の訳を添える
+        const ja = c.note ? osoujiNoteJa_(c.note) : '';
+        res = osoujiSendPhotoBlob_(blob, '🔧 気になる所：' + c.room + '　' + hm +
+          (c.note ? '\n「' + c.note + '」' : '') + (ja ? '\n（機械の訳：' + ja + '）' : '') + '\n' + who.name, false);
+      } else if (c.w === 'a') {
+        const tail = hm + (c.lap ? '・' + c.lap + '分' : '') + (c.total ? '　' + c.done + '/' + c.total : '') + '\n' + who.name;
+        // 「前」の写真があれば、前→後 を1組にして出す。だめなら「後」だけ（今までどおり）
+        if (beforeId) { res = osoujiSendPairBlob_(beforeId, blob, '🧹 今日は ' + c.room + ' をそうじしました（前 → 後）' + tail); pair = !!(res && res.ok); }
+        if (!pair) res = osoujiSendPhotoBlob_(blob, '🧹 今日は ' + c.room + ' をそうじしました（後）' + tail, true);
+      } else {
+        res = osoujiSendPhotoBlob_(blob, '🧹 ' + c.room + '（前）' + hm + '\n' + who.name, true);
+      }
       if (!res || !res.ok) return { ok: false, error: 'TG_FAIL' };
       // ここから先は「もう送った」。記録に失敗しても、同じ写真をもう一度グループへ出さない
       cache.put('osj_r_' + c.recId, '1', 21600);
       let fileId = '';
-      try { const ph = res.result.photo; fileId = ph[ph.length - 1].file_id; } catch (e) { /* 無くても続ける */ }
+      try { const ph = (pair ? res.result[res.result.length - 1] : res.result).photo; fileId = ph[ph.length - 1].file_id; } catch (e) { /* 無くても続ける */ }
 
       // ④ 記録
       const nowStr = Utilities.formatDate(new Date(), OPS_TZ, 'yyyy-MM-dd HH:mm:ss');
+      // 気になる所の行は、できた数・全部の数を空にする（「全部できた」の判定と日報の数に入れない）
       const row = [nowStr, c.date, c.hash, sheetCellValue_(who.name), sheetCellValue_(who.staffId),
-        sheetCellValue_(c.room), kind, hm, c.w === 'a' ? c.lap : '', c.done, c.total, sheetCellValue_(fileId), sheetCellValue_(c.recId)];
+        sheetCellValue_(c.room), kind, hm, c.w === 'a' ? c.lap : '', c.w === 'f' ? '' : c.done, c.w === 'f' ? '' : c.total,
+        sheetCellValue_(fileId), sheetCellValue_(c.recId), sheetCellValue_(c.note)];
+      if (c.w === 'f') { try { const hc = recSheet.getRange(1, 14, 1, 1); if (!String(hc.getValues()[0][0] || '')) hc.setValue('コメント'); } catch (e) { /* 見出しが無くても記録は続ける */ } }
       try {
         recSheet.appendRow(row);
       } catch (e1) {
@@ -247,7 +306,7 @@ function osoujiPhoto_(body) {
       // ⑤ 全部できたら、まとめを1通（その日1回だけ）
       if (c.w === 'a' && c.total > 0 && c.done >= c.total && !finishedBefore) {
         osoujiSendText_('✅ おそうじ完了：' + who.name + '　' + c.done + '/' + c.total + ' か所' +
-          (c.span ? '・' + c.span + '分' : '') + '（' + hm + ' まで）', false);
+          (c.span ? '・' + c.span + '分' : '') + '（' + hm + ' まで）\nおつかれさまでした。今日も1日、お仕事がんばりましょう！', false);
       }
       return { ok: true };
     } finally {
@@ -282,7 +341,8 @@ function buildOsoujiSection_(ppToday) {
     for (let r = 0; r < vals.length; r++) {
       if (osoujiDateStr_(vals[r][1]) !== ppToday) continue;
       const name = (String(vals[r][3]).trim() || '?').substring(0, 30);
-      const o = by[name] || (by[name] = { rooms: {}, total: 0, first: '', last: '' });
+      const o = by[name] || (by[name] = { rooms: {}, total: 0, first: '', last: '', fix: 0 });
+      if (String(vals[r][6]) === '気になる所') { o.fix++; continue; }
       const tm = osoujiTimeStr_(vals[r][7]);
       const key = ('0' + tm).slice(-5);
       if (!o.first || key < ('0' + o.first).slice(-5)) o.first = tm;
@@ -298,7 +358,7 @@ function buildOsoujiSection_(ppToday) {
       const rooms = Object.keys(o.rooms);
       const min = rooms.reduce(function (s, k) { return s + o.rooms[k]; }, 0);
       return '🧹 <b>そうじ</b>（' + escapeHtml_(n) + '）' + rooms.length + (o.total ? '/' + o.total : '') + ' か所' +
-        (min ? '・' + min + '分' : '') + (o.first ? '・' + o.first + '〜' + o.last : '');
+        (min ? '・' + min + '分' : '') + (o.first ? '・' + o.first + '〜' + o.last : '') + (o.fix ? '・🔧 気になる所 ' + o.fix + '件' : '');
     }).join('\n');
   } catch (err) {
     Logger.log('⚠️ 日報: そうじ欄の読取失敗: ' + err);

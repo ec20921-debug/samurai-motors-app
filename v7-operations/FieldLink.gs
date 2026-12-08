@@ -158,3 +158,68 @@ function fieldLinkSendMarked() {
   Logger.log('🔗 fieldLinkSendMarked: 送った=' + sent + ' 送れなかった=' + skipped);
   return { sent: sent, skipped: skipped };
 }
+
+// ====== STAFF（スタッフ名鑑）・NIHONGO（日本語アプリ）の入口を、勤務Bot から本人の Telegram へ送る（2026-12-07） ======
+// Daisuke「あとインストールするのは？テレグラムでおくって」「携帯買う→テレグラム開通→必要なアプリのURL送る の流れ」
+// 使い方は FIELD と同じ:「アプリと鍵」のその人の STAFF／NIHONGO の行に「送る」→ GAS エディタで appLinkSendMarked を実行
+//   - この2つの入口は、全員同じアドレス（鍵は付かない）。STAFF はログインが要る。NIHONGO は「最初に開いた端末」が上から順に登録される
+//     → NIHONGO は1人ずつ送る（前の人が開いて登録されたのを見てから、次の人に「送る」を書く）
+//   - クメール語の文は 11/19 の A3 で Panha の校閲を通した文をそのまま使う（言いかえない）
+var APP_LINKS_ = {
+  STAFF: { title: 'STAFF', url: 'https://ec20921-debug.github.io/samurai-staff-web/', jp: 'スタッフ名鑑。ログインの ID とパスワードは、別に渡します' },
+  NIHONGO: { title: 'NIHONGO', url: 'https://ec20921-debug.github.io/samurai-nihongo/', jp: '日本語アプリ。かならず自分の iPhone で開く' }
+};
+
+function appLinkMessage_(app, staff) {
+  return '📲 ' + app.title + ' — ' + (staff.nameEn || staff.nameJp) + '\n' + app.url + '\n\n' +
+    'យើងចុចតំណដែលមកក្នុង Telegram ឱ្យជាប់ រួចជ្រើស “Open in Safari”\n' +
+    'យើងចុចប៊ូតុងចែករំលែកខាងក្រោម (ការ៉េ មានព្រួញឡើងលើ)\n' +
+    'យើងចុច “Add to Home Screen” រួចចុច “Add” ខាងលើស្ដាំ\n\n' +
+    '（' + app.jp + '。リンクを長押し →「Safari で開く」→ 共有 →「ホーム画面に追加」）';
+}
+
+function appLinkSendMarked() {
+  var sheet = getSheet(FIELD_LINK_SHEET_);
+  var values = sheet.getDataRange().getValues();
+  if (!values.length) throw new Error('❌ 「アプリと鍵」が空です');
+  clearStaffMasterCache();
+  var head = values[0].map(function (h) { return String(h).trim(); });
+  var cId = head.indexOf('スタッフID'), cApp = head.indexOf('アプリ'),
+      cDay = head.indexOf('鍵・リンク・ログインを出した日'), cBy = head.indexOf('出した人'), cUpd = head.indexOf('最終更新');
+  if (cId < 0 || cApp < 0 || cDay < 0 || cBy < 0) throw new Error('❌ 「アプリと鍵」の見出しが見つかりません');
+  var today = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
+  var done = {}, sent = 0, skipped = 0;
+  for (var r = 1; r < values.length; r++) {
+    var row = values[r];
+    if (String(row[cDay]).trim() !== FIELD_LINK_SEND_MARK_) continue;
+    var cell = String(row[cApp]).trim().toUpperCase();
+    var key = cell.indexOf('STAFF') === 0 ? 'STAFF' : cell.indexOf('NIHONGO') === 0 ? 'NIHONGO' : '';
+    if (!key) continue;
+    var staffId = String(row[cId]).trim();
+    if (done[staffId + '|' + key]) continue;
+    var s = findStaffById(staffId);
+    if (!s || !/^\d+$/.test(String(s.chatId))) {
+      Logger.log('— ' + staffId + '：送れません（スタッフマスターで有効でない、または Chat ID が未登録）');
+      skipped++;
+      continue;
+    }
+    var res = sendMessage(BOT_TYPE.INTERNAL, s.chatId, appLinkMessage_(APP_LINKS_[key], s), { link_preview_options: { is_disabled: true } });
+    if (!res || !res.ok) {
+      Logger.log('⚠️ ' + staffId + '：送信に失敗（本人が勤務Bot に START していない・ブロックしている等）');
+      skipped++;
+      continue;
+    }
+    done[staffId + '|' + key] = true;
+    try {
+      sheet.getRange(r + 1, cDay + 1).setValue(today);
+      sheet.getRange(r + 1, cBy + 1).setValue(FIELD_LINK_SENT_BY_);
+      if (cUpd >= 0) sheet.getRange(r + 1, cUpd + 1).setValue(today);
+    } catch (e) {
+      Logger.log('⚠️ ' + staffId + '：送信はできたが、シートへの書き戻しに失敗（「送る」を手で消してください）' + e);
+    }
+    Logger.log('✅ ' + staffId + '：' + key + ' の入口を本人の Telegram へ送りました');
+    sent++;
+  }
+  Logger.log('📲 appLinkSendMarked: 送った=' + sent + ' 送れなかった=' + skipped);
+  return { sent: sent, skipped: skipped };
+}

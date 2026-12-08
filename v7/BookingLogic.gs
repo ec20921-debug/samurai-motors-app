@@ -986,6 +986,7 @@ function createBookingLocked_(params, after) {
       carModel: carModel,
       placeNote: placeNote,
       // 2026-10-26: 個人提携の紹介（管理通知に1行）
+      referralShopId: referralShopId,                // 予約の「紹介元shop_id」と同じ値（確定文の支払い案内の判定・2026-12-03）
       referralAdminLine: selfPartner
         ? '🙋 紹介者ご本人のご予約: ' + selfPartner.name + '（' + selfPartner.pct + '%引き・紹介料なし・お支払いは当社へ）\n'
         : (indivPartner && typeof individualAdminLine_ === 'function') ? individualAdminLine_(indivPartner.name, indivPartner.rate, indivPartner.kind) : ''
@@ -1039,6 +1040,30 @@ function createBookingLocked_(params, after) {
 // ====== 3方向通知 ======
 
 /**
+ * この予約の代金を店が集めるか（集めるなら店の shop_id、当社が集めるなら ''）。
+ * 決済 QR を送らない判定（PaymentManager.gs sendPaymentQR → getValidShopRefForBooking_）と同じ見方:
+ *   予約の「紹介元shop_id」があればそれ、無ければ今の紐付け。個人提携は当社集金。判定できない時は ''（今までの文のまま）
+ */
+function bookingShopPayId_(info) {
+  try {
+    if (!info || typeof getValidShopRefForBooking_ !== 'function') return '';
+    return String(getValidShopRefForBooking_({ '紹介元shop_id': info.referralShopId || '' }, info.chatId) || '');
+  } catch (e) {
+    Logger.log('⚠️ bookingShopPayId_: ' + e);
+    return '';
+  }
+}
+
+/** 確定文に出す店名（取れなければ ''＝「ご紹介のお店」の文にする） */
+function bookingShopPayName_(shopId) {
+  try {
+    return (typeof getShopNameById_ === 'function') ? String(getShopNameById_(shopId) || '').trim() : '';
+  } catch (e) {
+    return '';
+  }
+}
+
+/**
  * 予約確定通知（顧客 + 管理グループ）
  */
 function notifyBookingCreated(info) {
@@ -1081,6 +1106,9 @@ function notifyBookingCreated(info) {
   // 案a: サービス料金のみ -30%、Delivery は通常価格
   const serviceSubtotal = baseAmt + optionAmtTotal;
   const serviceAfterDiscount = serviceSubtotal - discount;
+
+  // 店に払うお客様か（提携している車屋の QR から来た予約。個人提携は当社に払うので対象外・2026-12-03）
+  const shopPayId = bookingShopPayId_(info);
 
   let customerText =
     '✅ Booking confirmed! / ការកក់ទទួលបានជោគជ័យ!\n' +
@@ -1137,7 +1165,7 @@ function notifyBookingCreated(info) {
       '⏰ 1h before: Reminder + map link\n' +
       '🏪 On arrival: We greet you at the office\n' +
       '📷 Service: Before photos via Telegram\n' +
-      '✨ After: After photos + QR for payment\n' +
+      '✨ After: After photos' + (shopPayId ? '' : ' + QR for payment') + '\n' +
       '🙏 24h later: Feedback request\n' +
       '━━━━━━━━━━━━━━━━\n';
   } else {
@@ -1148,20 +1176,36 @@ function notifyBookingCreated(info) {
       '📋 What happens next:\n' +
       '⏰ 1h before: Reminder + map link\n' +
       '📷 Service: Before photos via Telegram\n' +
-      '✨ After: After photos + QR for payment\n' +
+      '✨ After: After photos' + (shopPayId ? '' : ' + QR for payment') + '\n' +
       '🙏 24h later: Feedback request\n' +
       '━━━━━━━━━━━━━━━━\n';
   }
 
-  customerText +=
-    '💳 Payment / ការបង់ប្រាក់\n' +
-    'After service completion, we will send you a QR code via Telegram.\n' +
-    'Please make payment using that QR code.\n' +
-    '\n' +
-    'បន្ទាប់ពីលាងសម្អាតរួច យើងនឹងផ្ញើ QR Code\n' +
-    'តាម Telegram។ សូមបង់ប្រាក់តាម QR Code នោះ។\n' +
-    '━━━━━━━━━━━━━━━━\n' +
-    'Thank you! / សូមអរគុណ!';
+  if (shopPayId) {
+    // 提携店（車屋）の QR から来たお客様は店に払う＝当社の QR は送らない（PaymentManager.gs sendPaymentQR と同じ判定）。
+    // クメール語は Panha 校閲ずみ（2026-12-03・お金の向き＝ឱ្យហាង。Run Kosal の確認待ち）
+    const shopPayName = bookingShopPayName_(shopPayId);
+    const kmShop = /^ហាង/.test(shopPayName) ? shopPayName : 'ហាង ' + shopPayName;   // ហាង を重ねない
+    customerText +=
+      '💳 Payment / ការបង់ប្រាក់\n' +
+      (shopPayName ? 'Please pay at ' + shopPayName + '.\n' : 'Please pay at the shop that referred you.\n') +
+      'We will not send you a payment QR.\n' +
+      '\n' +
+      (shopPayName ? 'សូមបង់ប្រាក់ឱ្យ' + kmShop + '។\n' : 'សូមបង់ប្រាក់ឱ្យហាងដែលបានណែនាំអ្នកមក។\n') +
+      'យើងនឹងមិនផ្ញើ QR Code សម្រាប់បង់ប្រាក់ទេ។\n' +
+      '━━━━━━━━━━━━━━━━\n' +
+      'Thank you! / សូមអរគុណ!';
+  } else {
+    customerText +=
+      '💳 Payment / ការបង់ប្រាក់\n' +
+      'After service completion, we will send you a QR code via Telegram.\n' +
+      'Please make payment using that QR code.\n' +
+      '\n' +
+      'បន្ទាប់ពីលាងសម្អាតរួច យើងនឹងផ្ញើ QR Code\n' +
+      'តាម Telegram។ សូមបង់ប្រាក់តាម QR Code នោះ។\n' +
+      '━━━━━━━━━━━━━━━━\n' +
+      'Thank you! / សូមអរគុណ!';
+  }
   // 2026-10-15: 英語メインの流入元（Picasso 等）は英語＋日本語の確定文（駐車場所のお願いも同梱）
   // （info.source は有効な流入元のときだけ入る＝ resolveBookingSource_ が無効な紐付けを返さない）
   const enjaSource = !!(info.source && info.source.lang === 'en-ja' && typeof buildSourceCustomerConfirm_ === 'function');

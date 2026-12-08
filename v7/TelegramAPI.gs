@@ -29,6 +29,8 @@ function callTelegramApi(botType, method, payload) {
   }
 
   const url = 'https://api.telegram.org/bot' + token + '/' + method;
+  // お客さんのトピックへの管理用の知らせは General へ（CustomerMirror.gs・2026-12-03）
+  if (typeof custTopicRoute_ === 'function') custTopicRoute_(botType, payload);
   const options = {
     method: 'post',
     contentType: 'application/json',
@@ -44,6 +46,11 @@ function callTelegramApi(botType, method, payload) {
 
     if (!data.ok) {
       Logger.log('⚠️ Telegram API ' + method + ' failed: code=' + code + ' body=' + body);
+    }
+    // お客さんへ送ったものを、そのお客さんのトピックへ写す（CustomerMirror.gs・2026-12-03）
+    // 写し自身（copyMessages）と書き換え（editMessageText など）は対象外
+    if (data.ok && payload && /^(send|copyMessage$|forwardMessage)/.test(method) && typeof custMirrorNote_ === 'function') {
+      custMirrorNote_(payload.chat_id, data, botType);
     }
     return data;
   } catch (err) {
@@ -113,6 +120,7 @@ function sendPhotoFromDriveId(botType, chatId, driveFileId, options) {
   if (options && options.caption) payload.caption = options.caption;
   if (options && options.message_thread_id) payload.message_thread_id = options.message_thread_id;
   if (options && options.parse_mode) payload.parse_mode = options.parse_mode;
+  if (typeof custTopicRoute_ === 'function') custTopicRoute_(botType, payload);
 
   const res = UrlFetchApp.fetch(
     'https://api.telegram.org/bot' + token + '/sendPhoto',
@@ -126,7 +134,9 @@ function sendPhotoFromDriveId(botType, chatId, driveFileId, options) {
   if (code !== 200) {
     Logger.log('⚠️ sendPhotoFromDriveId HTTP ' + code + ': ' + res.getContentText().substring(0, 200));
   }
-  return JSON.parse(res.getContentText());
+  const data = JSON.parse(res.getContentText());
+  if (data.ok && typeof custMirrorNote_ === 'function') custMirrorNote_(chatId, data, botType);
+  return data;
 }
 
 /**
@@ -174,13 +184,17 @@ function sendVoiceFromUrl(botType, chatId, voiceUrl, options) {
     if (options && options.message_thread_id) {
       payload.message_thread_id = String(options.message_thread_id);
     }
+    if (typeof custTopicRoute_ === 'function') custTopicRoute_(botType, payload);
     try {
       const res = UrlFetchApp.fetch(
         'https://api.telegram.org/bot' + token + '/' + methods[i][0],
         { method: 'post', payload: payload, muteHttpExceptions: true }
       );
       const data = JSON.parse(res.getContentText());
-      if (data.ok) return data;
+      if (data.ok) {
+        if (typeof custMirrorNote_ === 'function') custMirrorNote_(chatId, data, botType);
+        return data;
+      }
       last = data;
       Logger.log('⚠️ ' + methods[i][0] + ' failed: ' + res.getContentText().substring(0, 200));
     } catch (err) {
@@ -228,6 +242,7 @@ function sendVideoFromUrl(botType, chatId, videoUrl, options) {
   }
   if (options && options.caption) payload.caption = options.caption;
   if (options && options.message_thread_id) payload.message_thread_id = String(options.message_thread_id);
+  if (typeof custTopicRoute_ === 'function') custTopicRoute_(botType, payload);
 
   try {
     const res = UrlFetchApp.fetch(
@@ -237,6 +252,8 @@ function sendVideoFromUrl(botType, chatId, videoUrl, options) {
     const data = JSON.parse(res.getContentText());
     if (!data.ok) {
       Logger.log('⚠️ sendVideo failed: ' + res.getContentText().substring(0, 300));
+    } else if (typeof custMirrorNote_ === 'function') {
+      custMirrorNote_(chatId, data, botType);
     }
     return data;
   } catch (err) {

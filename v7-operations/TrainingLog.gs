@@ -85,13 +85,14 @@ function trainingPeople_() {
   if (sheet) {
     const vals = sheet.getDataRange().getValues();
     const head = (vals[0] || []).map(function (h) { return String(h).trim(); });
-    const cNo = head.indexOf('番号'), cId = head.indexOf('スタッフID'), cName = head.indexOf('名前'), cOn = head.indexOf('有効'), cTeach = head.indexOf('教える人');
+    const cNo = head.indexOf('番号'), cId = head.indexOf('スタッフID'), cName = head.indexOf('名前'), cOn = head.indexOf('有効'), cTeach = head.indexOf('教える人'), cDojo = head.indexOf('DOJO');
     for (let r = 1; r < vals.length; r++) {
       const no = String(vals[r][cNo] == null ? '' : vals[r][cNo]).trim();
       if (!/^\d{1,3}$/.test(no)) continue;
       const on = cOn < 0 ? true : (vals[r][cOn] === true || String(vals[r][cOn]).trim().toUpperCase() === 'TRUE');
       out[no] = { staffId: cId < 0 ? '' : String(vals[r][cId]).trim(), name: cName < 0 ? '' : String(vals[r][cName]).trim(), active: on,
-        teach: cTeach >= 0 && (vals[r][cTeach] === true || String(vals[r][cTeach]).trim().toUpperCase() === 'TRUE') };   // 教える人（まちがえた所の知らせを受ける・TrainingFeedback.gs）
+        teach: cTeach >= 0 && (vals[r][cTeach] === true || String(vals[r][cTeach]).trim().toUpperCase() === 'TRUE'),
+        dojo: cDojo >= 0 && (vals[r][cDojo] === true || String(vals[r][cDojo]).trim().toUpperCase() === 'TRUE') };   // DOJO（技術編）を渡してよい人   // 教える人（まちがえた所の知らせを受ける・TrainingFeedback.gs）
     }
   }
   try { cache.put('trn_people', JSON.stringify(out), TRAINING_PEOPLE_TTL_); } catch (e) {}
@@ -220,21 +221,26 @@ function trainingLog_(body) {
 // ── 自分専用のリンクを、勤務Bot から本人の Telegram へ送る（FieldLink.gs の fieldLinkSendMarked と同じ形） ──
 // クメール語は FIELD の送信文（11/19 の A3 で Panha 校閲済み）の文をそのまま使う（言いかえない）
 const TRAINING_LINK_APP_PREFIX_ = 'NYUMON';
+const TRAINING_LINK_DOJO_PREFIX_ = 'DOJO';          // 「アプリと鍵」のアプリの列が DOJO で始まる行（2026-12-07）
+const TRAINING_DOJO_URL_PROP_ = 'TRAINING_DOJO_URL';
 const TRAINING_LINK_SENT_BY_ = '勤務Bot（本人の Telegram へ）';
 
-function trainingLinkMessage_(url, no, staff) {
+function trainingLinkMessage_(url, no, staff, appName) {
   const link = url + (url.indexOf('?') < 0 ? '?' : '&') + 's=' + encodeURIComponent(no) + '&k=' + trainingKey_(no);
-  return '📚 SAMURAI NYUMON — ' + (staff.nameEn || staff.nameJp) + '\n' + link + '\n\n' +
+  const title = appName === 'dojo' ? 'DOJO' : 'NYUMON';
+  return '📚 SAMURAI ' + title + ' — ' + (staff.nameEn || staff.nameJp) + '\n' + link + '\n\n' +
     'យើងចុចតំណដែលមកក្នុង Telegram ឱ្យជាប់ រួចជ្រើស “Open in Safari”\n' +
     'យើងចុចប៊ូតុងចែករំលែកខាងក្រោម (ការ៉េ មានព្រួញឡើងលើ)\n' +
     'យើងចុច “Add to Home Screen” រួចចុច “Add” ខាងលើស្ដាំ\n' +
     'តំណ ID ពាក្យសម្ងាត់ខ្លួន យើងមិនប្រាប់ មិនឱ្យអ្នកដទៃខ្ចី\n\n' +
-    '（教育アプリ NYUMON。リンクを長押し →「Safari で開く」→ 共有 →「ホーム画面に追加」。このリンクは人に教えない）';
+    '（教育アプリ ' + title + '。リンクを長押し →「Safari で開く」→ 共有 →「ホーム画面に追加」。このリンクは人に教えない）';
 }
 
 function trainingLinkSendMarked() {
-  const url = String(PropertiesService.getScriptProperties().getProperty(TRAINING_APP_URL_PROP_) || '').trim();
-  if (!/^https:\/\/[^\s#]+$/.test(url)) throw new Error('❌ 教育アプリの公開先（Script Property「TRAINING_APP_URL」）がまだありません');
+  const props0 = PropertiesService.getScriptProperties();
+  const urlOf = { nyumon: String(props0.getProperty(TRAINING_APP_URL_PROP_) || '').trim(), dojo: String(props0.getProperty(TRAINING_DOJO_URL_PROP_) || '').trim() };
+  const urlOk = function (u) { return /^https:\/\/[^\s#]+$/.test(u); };
+  if (!urlOk(urlOf.nyumon)) throw new Error('❌ 教育アプリの公開先（Script Property「TRAINING_APP_URL」）がまだありません');
   const sheet = getSheet(FIELD_LINK_SHEET_);
   const values = sheet.getDataRange().getValues();
   if (!values.length) throw new Error('❌ 「アプリと鍵」が空です');
@@ -252,22 +258,29 @@ function trainingLinkSendMarked() {
   for (let r = 1; r < values.length; r++) {
     const row = values[r];
     if (String(row[cDay]).trim() !== FIELD_LINK_SEND_MARK_) continue;
-    if (String(row[cApp]).trim().toUpperCase().indexOf(TRAINING_LINK_APP_PREFIX_) !== 0) continue;
+    const appCell = String(row[cApp]).trim().toUpperCase();
+    const appName = appCell.indexOf(TRAINING_LINK_APP_PREFIX_) === 0 ? 'nyumon' : appCell.indexOf(TRAINING_LINK_DOJO_PREFIX_) === 0 ? 'dojo' : '';
+    if (!appName) continue;
     const staffId = String(row[cId]).trim();
-    if (done[staffId]) continue;
+    if (done[staffId + '|' + appName]) continue;
     const s = findStaffById(staffId), no = noOf[staffId];
+    if (appName === 'dojo' && (!urlOk(urlOf.dojo) || !no || !people[no].dojo)) {
+      Logger.log('— ' + staffId + '：DOJO は送れません（公開先がまだ無い・「人」タブの DOJO が TRUE でない）');
+      skipped++;
+      continue;
+    }
     if (!s || !/^\d+$/.test(String(s.chatId)) || !no) {
       Logger.log('— ' + staffId + '：送れません（名簿で有効でない・Chat ID が無い・「人」タブに番号が無い）');
       skipped++;
       continue;
     }
-    const res = sendMessage(BOT_TYPE.INTERNAL, s.chatId, trainingLinkMessage_(url, no, s), { link_preview_options: { is_disabled: true } });
+    const res = sendMessage(BOT_TYPE.INTERNAL, s.chatId, trainingLinkMessage_(urlOf[appName], no, s, appName), { link_preview_options: { is_disabled: true } });
     if (!res || !res.ok) {
       Logger.log('⚠️ ' + staffId + '：送信に失敗（本人が勤務Bot に START していない・ブロックしている等）');
       skipped++;
       continue;
     }
-    done[staffId] = true;
+    done[staffId + '|' + appName] = true;
     try {
       sheet.getRange(r + 1, cDay + 1).setValue(today);
       sheet.getRange(r + 1, cBy + 1).setValue(TRAINING_LINK_SENT_BY_);
@@ -275,7 +288,7 @@ function trainingLinkSendMarked() {
     } catch (e) {
       Logger.log('⚠️ ' + staffId + '：送信はできたが、シートへの書き戻しに失敗（「送る」を手で消してください）' + e);
     }
-    Logger.log('✅ ' + staffId + '：教育アプリのリンクを本人の Telegram へ送りました');   // リンクはログに出さない
+    Logger.log('✅ ' + staffId + '：教育アプリ（' + appName + '）のリンクを本人の Telegram へ送りました');   // リンクはログに出さない
     sent++;
   }
   Logger.log('📚 trainingLinkSendMarked: 送った=' + sent + ' 送れなかった=' + skipped);
@@ -321,18 +334,66 @@ function trainingAppPrivate_(file) {
   return String(file.getSharingAccess()) === String(DriveApp.Access.PRIVATE);
 }
 
+// ── DOJO（技術編）も同じ受け口で配る（2026-12-07）──
+//   body.app が 'dojo' のとき：「人」タブの DOJO が TRUE の人にだけ返す（アプリの中では止まらないので、ここで止める）。
+//   あわせて、その人の承諾ずみのサービス（記録のシートの「免許」タブ）を lic で返す → 入口が端末の st-lic-番号 に書き、アプリは読むだけ。
+//   「免許」タブ：番号 | 名前 | サービス | ロン君の承諾の日 | 五木田さんのOK | 有効 | メモ
+//   有効な行＝サービスが決まった名前・承諾の日が入っている・五木田さんの OK が TRUE・有効が FALSE でない
+const TRAINING_APPS_ = {
+  nyumon: { fileId: TRAINING_APP_FILE_ID_, fileProp: TRAINING_APP_FILE_PROP_, vKey: 'trn_app_v', nKey: 'trn_app_n_' },
+  dojo: { fileId: '1Img5eEVS2hQ2Proc9ypWnYZOghOltIQC', fileProp: 'TRAINING_DOJO_FILE_ID', vKey: 'trn_dojo_v', nKey: 'trn_dojo_n_' }   // Drive「09_教育アプリの版」DOJO_current.html（2026-12-07）
+};
+const TRAINING_LICENSE_SHEET_ = '免許';
+const TRAINING_LICENSE_SERVICES_ = { 'GLASS': true, 'HEADLIGHT': true, 'MAGIC': true, 'POLISH': true, 'DEEP-POLISH': true };
+const TRAINING_LICENSE_TTL_ = 60;
+
+function trainingLicense_(no) {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('trn_lic_' + no);
+  if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  const out = { ok: [], at: '' };
+  const sheet = trainingSs_().getSheetByName(TRAINING_LICENSE_SHEET_);
+  if (sheet) {
+    const vals = sheet.getDataRange().getValues();
+    const head = (vals[0] || []).map(function (h) { return String(h).trim(); });
+    const cNo = head.indexOf('番号'), cSvc = head.indexOf('サービス'), cDay = head.indexOf('ロン君の承諾の日'), cOk = head.indexOf('五木田さんのOK'), cOn = head.indexOf('有効');
+    const yes = function (v) { return v === true || String(v).trim().toUpperCase() === 'TRUE'; };
+    if (cNo >= 0 && cSvc >= 0 && cDay >= 0 && cOk >= 0) {
+      for (let r = 1; r < vals.length; r++) {
+        if (String(vals[r][cNo]).trim() !== no) continue;
+        const svc = String(vals[r][cSvc]).trim().toUpperCase();
+        if (TRAINING_LICENSE_SERVICES_[svc] !== true || out.ok.indexOf(svc) >= 0) continue;
+        const d = vals[r][cDay];
+        const day = Object.prototype.toString.call(d) === '[object Date]' ? Utilities.formatDate(d, OPS_TZ, 'yyyy-MM-dd') : String(d || '').trim();
+        if (!day || !yes(vals[r][cOk])) continue;
+        if (cOn >= 0 && String(vals[r][cOn]).trim().toUpperCase() === 'FALSE') continue;
+        out.ok.push(svc);
+        if (day > out.at) out.at = day;
+      }
+    }
+  }
+  try { cache.put('trn_lic_' + no, JSON.stringify(out), TRAINING_LICENSE_TTL_); } catch (e) {}
+  return out;
+}
+
 function trainingApp_(body) {
   try {
     body = body || {};
+    const appName = body.app == null || body.app === '' || body.app === 'nyumon' ? 'nyumon' : body.app === 'dojo' ? 'dojo' : '';
+    if (!appName) return { ok: false, error: 'UNKNOWN_APP' };
+    const APP = TRAINING_APPS_[appName];
     const no = String(typeof body.s === 'number' || typeof body.s === 'string' ? body.s : '').trim();
     if (!/^[1-9]\d{0,2}$/.test(no)) return { ok: false, error: 'INVALID_STAFF' };
     if (typeof body.k !== 'string' || !trainingKeyOk_(no, body.k)) return { ok: false, error: 'BAD_KEY' };
     const who = trainingPeople_()[no];
     if (!who || !who.active) return { ok: false, error: 'NOT_ACTIVE' };
+    if (appName === 'dojo' && !who.dojo) return { ok: false, error: 'NOT_ALLOWED' };   // DOJO は、渡してよい人にだけ
+    const extra = function (o) { if (appName === 'dojo') o.lic = trainingLicense_(no); return o; };
 
     const cache = CacheService.getScriptCache();
-    const id = String(PropertiesService.getScriptProperties().getProperty(TRAINING_APP_FILE_PROP_) || TRAINING_APP_FILE_ID_).trim();
-    let file = null, v = cache.get('trn_app_v');
+    const id = String(PropertiesService.getScriptProperties().getProperty(APP.fileProp) || APP.fileId).trim();
+    if (!id) return { ok: false, error: 'NOT_READY' };
+    let file = null, v = cache.get(APP.vKey);
     if (!v) {
       file = DriveApp.getFileById(id);
       if (!trainingAppPrivate_(file)) {
@@ -340,15 +401,15 @@ function trainingApp_(body) {
         return { ok: false, error: 'NOT_READY' };
       }
       v = trainingAppVer_(file);
-      try { cache.put('trn_app_v', v, TRAINING_APP_VER_TTL_); } catch (e) {}
+      try { cache.put(APP.vKey, v, TRAINING_APP_VER_TTL_); } catch (e) {}
     }
-    if (typeof body.have === 'string' && body.have === v) return { ok: true, same: true, v: v };
+    if (typeof body.have === 'string' && body.have === v) return extra({ ok: true, same: true, v: v });
     // 版だけ聞く（2026-12-01）：入口は、覚えた分があるとき先に版だけ聞き、違うときだけ時間をかけて丸ごと受け取る。
     // 前は「8秒で切って古い版を開く」作りで、3MB の受け取り（十数秒）が間に合わず、新しい版が端末に入らなかった
-    if (body.check === true) return { ok: true, same: false, v: v };
+    if (body.check === true) return extra({ ok: true, same: false, v: v });
 
     // 丸ごと返す回数をしぼる（鍵を持つ人が何度も取りに来ても、ほかの機能を止めない）
-    const hk = 'trn_app_n_' + no + '_' + Utilities.formatDate(new Date(), OPS_TZ, 'yyyyMMddHH');
+    const hk = APP.nKey + no + '_' + Utilities.formatDate(new Date(), OPS_TZ, 'yyyyMMddHH');
     const n = parseInt(cache.get(hk) || '0', 10) || 0;
     if (n >= TRAINING_APP_MAX_PER_HOUR_) return { ok: false, error: 'RATE_LIMIT' };
     try { cache.put(hk, String(n + 1), 3900); } catch (e) {}
@@ -360,8 +421,8 @@ function trainingApp_(body) {
     const v1 = trainingAppVer_(file);                       // 版の印は読む前に取る（中身と組みにする）
     const html = file.getBlob().getDataAsString('UTF-8');
     if (!html || html.length < TRAINING_APP_MIN_CHARS_ || html.indexOf('<') < 0) return { ok: false, error: 'NOT_READY' };
-    if (v1 !== v) { try { cache.put('trn_app_v', v1, TRAINING_APP_VER_TTL_); } catch (e) {} }
-    return { ok: true, v: v1, html: html };
+    if (v1 !== v) { try { cache.put(APP.vKey, v1, TRAINING_APP_VER_TTL_); } catch (e) {} }
+    return extra({ ok: true, v: v1, html: html });
   } catch (err) {
     Logger.log('❌ training_app: ' + String(err).substring(0, 200));
     return { ok: false, error: 'SERVER' };
@@ -409,4 +470,30 @@ function trainingAppUrlSet() {
   PropertiesService.getScriptProperties().setProperty(TRAINING_APP_URL_PROP_, TRAINING_APP_SHELL_URL_);
   Logger.log('📚 TRAINING_APP_URL を入れました: ' + TRAINING_APP_SHELL_URL_);
   return TRAINING_APP_SHELL_URL_;
+}
+
+/** GAS エディタから：DOJO が、渡してよい人に最後まで届くか・渡さない人には返さないか・何秒かかるかを確かめる（鍵と中身はログに出さない） */
+function trainingDojoWebTest() {
+  const ppl = trainingPeople_();
+  const yes = Object.keys(ppl).filter(function (k) { return ppl[k].active && ppl[k].dojo; })[0];
+  const no = Object.keys(ppl).filter(function (k) { return ppl[k].active && !ppl[k].dojo; })[0];
+  if (!yes) throw new Error('❌ 「人」タブに DOJO が TRUE の人がいません');
+  const post = function (n, extra) {
+    const t0 = Date.now();
+    const r = UrlFetchApp.fetch(TRAINING_APP_WEB_URL_, { method: 'post', contentType: 'text/plain;charset=utf-8', payload: JSON.stringify(Object.assign({ action: 'training_app', app: 'dojo', s: n, k: trainingKey_(n) }, extra || {})), followRedirects: true, muteHttpExceptions: true });
+    let j = {};
+    try { j = JSON.parse(r.getContentText('UTF-8')); } catch (e) {}
+    return { http: r.getResponseCode(), bytes: r.getContent().length, ms: Date.now() - t0, ok: j.ok === true, error: j.error || '', chars: j.html ? j.html.length : 0, end: j.html ? /<\/html>\s*$/i.test(j.html) : false, lic: j.lic ? j.lic.ok : null };
+  };
+  const check = post(yes, { check: true, have: 'x' }), full = post(yes), denied = no ? post(no) : null;
+  Logger.log('🧪 training_app dojo webtest: 版だけ=' + JSON.stringify(check) + ' ／ 丸ごと=' + JSON.stringify(full) + ' ／ 渡さない人=' + JSON.stringify(denied));
+  return { check: check, full: full, denied: denied };
+}
+
+/** GAS エディタから：DOJO の入口の URL を Script Property「TRAINING_DOJO_URL」に入れる */
+const TRAINING_DOJO_SHELL_URL_ = 'https://ec20921-debug.github.io/samurai-motors-miniapp/dojo/';
+function trainingDojoUrlSet() {
+  PropertiesService.getScriptProperties().setProperty(TRAINING_DOJO_URL_PROP_, TRAINING_DOJO_SHELL_URL_);
+  Logger.log('📚 TRAINING_DOJO_URL を入れました: ' + TRAINING_DOJO_SHELL_URL_);
+  return TRAINING_DOJO_SHELL_URL_;
 }

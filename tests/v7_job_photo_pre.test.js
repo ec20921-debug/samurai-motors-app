@@ -375,5 +375,5 @@ test('JobManager.gs: 開始・終了とも先に受け取った写真を足す�
   assert.equal((src.match(/if \(opts\.prePhotos\) photoResult = jobMergePhotos_\(opts\.prePhotos, photoResult\);/g) || []).length, 2);
   assert.match(src, /var adminText = jobStartAdminText_\(body, opts, bkRow \? bkRow\.data : null, '📷 Before ' \+ photoResult\.urls\.length \+ '枚'\);/);
   assert.match(src, /'🕐 終了: ' \+ jobTimePP_\(body\.endTime\)/);
-  assert.match(src, /caps: \{ pre_photo: 1 \}/);
+  assert.match(src, /caps: \{ pre_photo: 1[,} ]/);
 });

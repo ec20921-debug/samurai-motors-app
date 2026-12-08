@@ -29,7 +29,10 @@ function handleBookingBotUpdate(update) {
     // message / edited_message を処理（Phase 2）
     const msg = update.message || update.edited_message;
     if (!msg) {
-      // callback_query 等は Phase 3 以降
+      // ボタンの押下（2026-12-02〜）: 管理グループのトピックの「写真を送る」だけ（TopicPhotoSend.gs）
+      if (update.callback_query && typeof handleTopicPhotoCallback_ === 'function') {
+        handleTopicPhotoCallback_(update.callback_query);
+      }
       return;
     }
     dispatchBookingMessage(msg);

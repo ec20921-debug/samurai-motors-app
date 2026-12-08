@@ -33,11 +33,14 @@
  */
 
 var STAFF_ONLY_ACTIONS_ = {
-  booking_today: 1, field_partner_shops: 1, manual_campaign_list: 1,
+  booking_today: 1, field_partner_shops: 1, field_plates: 1, manual_campaign_list: 1,
   job_start: 1, job_end: 1, job_cancel: 1, job: 1, job_photo: 1, job_start_notice: 1,
   chat_history: 1, chat_send: 1,
   manual_campaign_create: 1, manual_campaign_settle: 1, manual_campaign_sale: 1
 };
+
+// 2026-12-02: 設定（TG_AUTH_MODE）に関係なく、常にスタッフだけに返す窓口。お客さんの名前とナンバーが入る一覧のため
+var STAFF_GATE_ALWAYS_ENFORCE_ = { field_plates: 1 };
 
 var STAFF_GATE_AUDIT_PREFIX_ = 'STAFF_GATE_AUDIT_';
 var STAFF_GATE_AUDIT_KEEP_DAYS_ = 7;
@@ -54,6 +57,7 @@ function isStaffOnlyAction_(action) {
 
 /** true = block callers without a staff identity for this action. */
 function staffGateEnforced_(action) {
+  if (Object.prototype.hasOwnProperty.call(STAFF_GATE_ALWAYS_ENFORCE_, String(action || ''))) return true;
   var cache = null;
   try { cache = CacheService.getScriptCache(); } catch (e) { /* ignore */ }
   try {

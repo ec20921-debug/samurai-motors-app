@@ -11,9 +11,12 @@
  *     - 顧客台帳（CUSTOMERS）＋管理グループの顧客トピックで一元管理する
  *
  * 【ディープリンク payload】
- *   - link_<連携コード> : 手動ジョブ（予約なし）。ミニアプリがジョブ毎に生成し、
+ *   - link_<連携コード> : 手動ジョブ（予約なし）。アプリがジョブ毎に生成し、
  *                         job_start / job_end / job のボディ(linkToken)で送信 →
  *                         作業記録「連携コード」列に保存される
+ *                         （旧 job-manager.html と、現場アプリ field/ の個人のお客さんの作業。
+ *                           field/ は 2026-10-26〜12-02 の間コードを送っていなかった → 2026-12-02 に QR を戻した）
+ *   2026-12-02: 読み取りで結び付けた時に ナンバーとお客さんを「車と顧客」タブに覚える（PlateCustomer.gs）
  *   - bk_<予約ID>       : 予約行が既にあるもの（キャンペーン売上・手動特価予約）
  *
  * 【スキャン先行の競合】
@@ -129,6 +132,20 @@ function linkTokenScan_(token, chatId) {
     return { mode: 'pending', bookingId: '', before: 0, after: 0 };
   }
 
+  var linked = linkJobRowsToCustomer_(rows, chatId, 'qr');
+  return { mode: 'job', bookingId: linked.bookingId, before: linked.before, after: linked.after, paid: linked.paid };
+}
+
+/**
+ * 作業記録の行（同じ作業の全行）をお客さんに結び付け、撮影済みの写真を送る
+ * QR の読み取り（linkTokenScan_）と、管理グループのトピックの /photo（TopicPhotoSend.gs）の共通部分
+ *
+ * @param {Array<{rowIndex: number, data: Object}>} rows - 作業記録の該当行
+ * @param {string} chatId - お客さんのチャットID
+ * @param {string} via    - 車と顧客タブの登録元（qr / topic）
+ * @return {{bookingId: string, before: number, after: number, paid: number}}
+ */
+function linkJobRowsToCustomer_(rows, chatId, via) {
   // 作業記録の全該当行に顧客チャットIDを書き込み
   rows.forEach(function(r) {
     if (String(r.data[JOBS_COL_CUSTOMER_CHAT] || '') !== chatId) {
@@ -177,7 +194,14 @@ function linkTokenScan_(token, chatId) {
     }
   }
 
-  return { mode: 'job', bookingId: bookingId, before: sent.before, after: sent.after, paid: paidAmount };
+  // ナンバーとお客さんを覚える（次からは現場アプリでナンバーを打つと候補に出る・2026-12-02 PlateCustomer.gs）
+  if (typeof plateRememberFromJobRows_ === 'function') {
+    try { plateRememberFromJobRows_(rows, chatId, via || 'qr'); } catch (ePlate) {
+      Logger.log('⚠️ plateRememberFromJobRows_ 失敗: ' + ePlate);
+    }
+  }
+
+  return { bookingId: bookingId, before: sent.before, after: sent.after, paid: paidAmount };
 }
 
 // ====== bk_<予約ID>（キャンペーン売上・手動特価予約） ======

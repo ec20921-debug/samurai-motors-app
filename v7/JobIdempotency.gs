@@ -177,6 +177,15 @@ function apiJobStartV2(body) {
   // 始める前に選んだレジデンス等（2026-10-31・予約なしの作業だけ）。確かめた値だけで Before をその提携先グループへ送る（集金には使わない）
   var fieldRes = (!body.bookingId && body.v2 && body.v2.residence_id && typeof fieldResidenceById_ === 'function')
     ? fieldResidenceById_(body.v2.residence_id, body.v2.residence_who) : null;
+  // ナンバーの候補から選んだお客さん（2026-12-02・PlateCustomer.gs）。個人のお客さんの予約なしの作業だけ
+  // （お店の仕事・レジデンス等は対象外）。アプリの顧客IDは「そのナンバーに覚えているお客さん」と一致した時だけ使う
+  //   アプリが shop_id / residence_id を送ってきたら、確かめた結果に関係なく対象外（一覧に無い id でも個人扱いにしない）
+  var plateChat = '';
+  var rawShopOrRes = !!(body.v2 && (body.v2.shop_id || body.v2.residence_id));
+  if (!body.bookingId && !rawShopOrRes && !fieldShop && !fieldRes && body.v2 && body.v2.customer_ref &&
+      body.v2.mode !== 'shop' && typeof plateResolveChat_ === 'function') {
+    plateChat = plateResolveChat_(body.plate, body.v2.customer_ref);
+  }
 
   var cache = CacheService.getScriptCache();
   var lock = LockService.getScriptLock();
@@ -229,7 +238,7 @@ function apiJobStartV2(body) {
   try {
     res = apiJobStart(body, { rowIndex: row.rowIndex, jobId: jobId, cid: cid,
                               skipCustomer: !!(row.data && row.data['完了イベントID']), lastChance: lastChance,
-                              fieldShopId: fieldShop, fieldResidence: fieldRes,
+                              fieldShopId: fieldShop, fieldResidence: fieldRes, plateChatId: plateChat,
                               prePhotos: preStart, noticeSent: noticeSent });
   } catch (e) {
     res = { status: 'error', message: String(e) };
