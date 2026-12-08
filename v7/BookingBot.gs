@@ -67,6 +67,12 @@ function dispatchBookingMessage(msg) {
 
   // ── 顧客DM以外: 店舗グループの /register だけ受け付け、他は従来どおり無視 ──
   if (msg.chat.type !== 'private') {
+    // 2026-12-08: グループがスーパーグループに作り替えられて番号が変わった時は、Bot連携シートなどを新しい番号に付け替える（GroupMigration.gs）
+    try {
+      if (typeof handleGroupMigration_ === 'function' && handleGroupMigration_(msg)) return;
+    } catch (errMig) {
+      Logger.log('⚠️ handleGroupMigration_ error: ' + errMig);
+    }
     if (typeof handleShopGroupMessage_ === 'function' && handleShopGroupMessage_(msg)) {
       return;
     }
