@@ -147,6 +147,52 @@ function inventorySubmit_(chatId, body, clientId) {
   return { ok: true, status: 'ok', saved: clean.length, skipped: skipped, low: lows.map(function (c) { return c.item.id; }) };
 }
 
+// ── 一覧に無い物の知らせ（2026-12-09 Daisuke「これが在庫にありません、とか送れるようにして。Telegram で届けて、それを見て品目を足す」）──
+//   inventory_request … 書いた文を在庫GSS「在庫の要望」に1行（状態＝未対応）残し、管理グループに1通知らせる。同じ client_id は1回だけ
+//   足す側の流れ：「在庫の要望」の未対応を見る → 在庫マスターに行を足す → 状態を「足した」にする
+var INV_REQUEST_SHEET_ = '在庫の要望';
+var INV_REQUEST_HEAD_ = ['日時', 'スタッフ', '書いた文', '日本語（機械の訳）', '状態', '対応メモ', 'client_id'];
+function inventoryRequest_(chatId, body, clientId) {
+  if (!/^[0-9a-fA-F-]{36}$/.test(String(clientId || ''))) return { ok: false, error: 'INVALID_CLIENT_ID' };
+  var staff = findStaffByChatId(chatId);
+  if (!staff) return { ok: false, error: 'STAFF_NOT_FOUND' };
+  var text = String(body && body.text || '').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').trim().substring(0, 500);
+  if (!text) return { ok: false, error: 'INVALID_TEXT' };
+  var ss = invOpen_();
+  if (!ss) return { ok: false, error: 'INVENTORY_NOT_CONFIGURED' };
+  var when = invPressedAt_(body && body.at), ja = '';
+  try { ja = osoujiNoteJa_(text); } catch (e) { ja = ''; }
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) return { ok: false, error: 'BUSY', message: '混雑中。あとで自動で送り直します' };
+  try {
+    var sh = ss.getSheetByName(INV_REQUEST_SHEET_);
+    if (!sh) {
+      sh = ss.insertSheet(INV_REQUEST_SHEET_);
+      sh.getRange(1, 1, 1, INV_REQUEST_HEAD_.length).setValues([INV_REQUEST_HEAD_]);
+      try { sh.setFrozenRows(1); } catch (e) { /* 見た目だけ */ }
+    }
+    var last = sh.getLastRow();
+    if (last >= 2) {
+      var ids = sh.getRange(2, INV_REQUEST_HEAD_.length, last - 1, 1).getValues();
+      for (var k = ids.length - 1; k >= 0; k--) if (String(ids[k][0]) === clientId) return { ok: true, status: 'duplicate' };
+    }
+    sh.getRange(last + 1, 1, 1, INV_REQUEST_HEAD_.length).setValues([["'" + when, staff.nameJp + ' (' + staff.staffId + ')', invSafeText_(text), invSafeText_(ja), '未対応', '', clientId]]);
+  } finally {
+    lock.releaseLock();
+  }
+  try {
+    var cfg = getConfig();
+    if (cfg.adminGroupId) {
+      var msg = '📦 <b>在庫の一覧に無い物の知らせ</b>（' + when + '・' + invEsc_(staff.nameJp) + '）\n「' + invEsc_(text) + '」' +
+        (ja ? '\n（機械の訳：' + invEsc_(ja) + '）' : '') + '\n→ 在庫マスターに足すかどうかを決めてください（記録＝在庫GSS「' + INV_REQUEST_SHEET_ + '」）';
+      var opts = { parse_mode: 'HTML', disable_web_page_preview: true };
+      if (cfg.adminDailyReportThreadId) opts.message_thread_id = Number(cfg.adminDailyReportThreadId);
+      sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, msg, opts);
+    }
+  } catch (e) { Logger.log('⚠️ 在庫の要望の通知に失敗（記録は済み）: ' + e); }
+  return { ok: true, status: 'ok' };
+}
+
 /** 押した時刻（7日以内・未来でない）。それ以外は今 */
 function invPressedAt_(at) {
   var now = new Date();

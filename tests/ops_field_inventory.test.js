@@ -179,3 +179,21 @@ test('リマインド: 送れなかった時は印を付けず、次の1分で�
   c.ctx.maybeSendInventoryReminder_();
   assert.equal(c.sent.length, 1);
 });
+
+// ── 一覧に無い物の知らせ（inventory_request・2026-12-09）──
+test('知らせ: 「在庫の要望」に1行（未対応）と管理グループへ1通。同じ client_id は1回だけ・空と名簿に無い人は断る', () => {
+  const { ctx, sent, sheets } = makeCtx();
+  sheets['在庫の要望'] = fakeSheet([['日時', 'スタッフ', '書いた文', '日本語（機械の訳）', '状態', '対応メモ', 'client_id']]);
+  const r = ctx.inventoryRequest_('861', { text: '  =テストのスポンジ <b>  ' }, CID);
+  assert.equal(r.ok, true);
+  const row = sheets['在庫の要望'].rows[1];
+  assert.equal(row[1], 'ロン (STAFF-001)'); assert.equal(row[4], '未対応'); assert.equal(row[6], CID);
+  assert.ok(String(row[2]).startsWith("'="), '式にならない形で書く');
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].text.includes('&lt;b&gt;') && !sent[0].text.includes('<b>  '), '通知は HTML を無害にする');
+  assert.equal(ctx.inventoryRequest_('861', { text: 'テストのスポンジ' }, CID).status, 'duplicate');
+  assert.equal(sheets['在庫の要望'].rows.length, 2); assert.equal(sent.length, 1);
+  assert.equal(ctx.inventoryRequest_('861', { text: '   ' }, CID).error, 'INVALID_TEXT');
+  assert.equal(ctx.inventoryRequest_('999', { text: 'x' }, CID).error, 'STAFF_NOT_FOUND');
+  assert.equal(ctx.inventoryRequest_('861', { text: 'x' }, 'bad').error, 'INVALID_CLIENT_ID');
+});

@@ -267,6 +267,12 @@ function doPost(e) {
         return jsonOut(withClientId_(inventorySubmit_(chatId, { counts: body.counts, at: body.at }, String(body.client_id || '')), body));
       }
 
+      case 'inventory_request': {
+        const chatId = String(body.chatId || '');
+        if (!chatId) return jsonOut(withClientId_({ ok: false, error: 'MISSING_CHAT_ID' }, body));
+        return jsonOut(withClientId_(inventoryRequest_(chatId, { text: body.text, at: body.at }, String(body.client_id || '')), body));
+      }
+
       // ── 車屋提携 営業ログミニアプリ（saleslog-internal.html） ──
       case 'saleslog_shops': {
         const chatId = String(body.chatId || '');
@@ -537,8 +543,11 @@ function doPost(e) {
  * whoami の返し方（GET / POST 共通）
  * 匿名で呼べるため、画面に要る項目だけ返す（給与・Chat ID・備考などは返さない。2026-10-09 レビュー）
  */
+// 現場アプリで経費を入力できる人（2026-12-09 Daisuke「現時点ではロン君だけがお金を触る。他の人は入力はできない形に」）。
+//   管理者（admin）と、ここに書いたスタッフID。変える時はここに足して push → deploy
+var EXPENSE_INPUT_STAFF_ = ['STAFF-001'];
 function whoamiStaff_(s) {
-  return s ? { staffId: s.staffId, nameJp: s.nameJp, nameEn: s.nameEn, role: s.role } : null;
+  return s ? { staffId: s.staffId, nameJp: s.nameJp, nameEn: s.nameEn, role: s.role, expense: s.role === 'admin' || EXPENSE_INPUT_STAFF_.indexOf(String(s.staffId)) >= 0 } : null;
 }
 
 /**

@@ -353,7 +353,7 @@ test('表: 種類・番号・写真の枚数・当番に入る人・設定を読
   assert.deepEqual(t.places.map((p) => p.kind), ['daily', 'daily', 'rot', 'rot', 'rot', 'pre']);
   assert.deepEqual(t.places[0], { no: 'D1', name: 'テストの床', kind: 'daily', todo: '拭く', nameKm: 'km-D1', todoKm: 'km-todo-D1', shots: 2 });
   // 写真の枚数：1〜4 はそのまま・空や範囲外は 2
-  assert.deepEqual(t.places.map((p) => p.shots), [2, 3, 2, 2, 1, 2]);
+  assert.deepEqual(t.places.map((p) => p.shots), [2, 3, 1, 1, 1, 2]);
   // チェックは true でも 'TRUE' でもよい。ID が空の行・チェックの無い行は入れない
   assert.deepEqual(t.people, [{ staffId: 'STAFF-T1', name: 'テスト太郎' }, { staffId: 'STAFF-T3', name: 'テスト次郎' }]);
   // 来る日は文字でも日付でも読む（日付でないものは捨てる）
@@ -380,9 +380,9 @@ test('表: タブが無ければ下書きつきで作る（当番に入る人は
   const sheet = sheets['おそうじ当番'];
   assert.ok(sheet, 'タブができる');
   assert.deepEqual(plain(sheet.rows[0]), DUTY_HEAD);
-  assert.equal(t.places.length, 8);
-  assert.deepEqual(t.places.map((p) => p.kind), ['daily', 'daily', 'daily', 'rot', 'rot', 'rot', 'rot', 'pre']);
-  assert.ok(t.places.every((p) => p.shots === 2 && p.no && p.name && p.todo));
+  assert.equal(t.places.length, 9);
+  assert.deepEqual(t.places.map((p) => p.kind), ['daily', 'daily', 'daily', 'rot', 'rot', 'rot', 'rot', 'pre', 'fri']);
+  assert.ok(t.places.every((p) => p.shots === 1 && p.no && p.name && p.todo), '写真は前・後 1枚ずつ（2026-12-09）');
   assert.deepEqual(sheet.rows.slice(1).map((r) => r[8]).filter(Boolean), ['STAFF-T1', 'STAFF-T2']);
   assert.equal(sheet.checkboxes, 1);
   assert.deepEqual(t.people, [], '架空の名簿ではだれもチェックされない');
@@ -713,4 +713,16 @@ test('osouji_done の行は、日報の「そうじ」欄と「順番」の進�
   assert.deepEqual(today.done, ['D1', 'R2']); assert.equal(today.mine[2], 'R2');
   ctx.Utilities.formatDate = (d, tz, f) => (f === 'yyyy-MM-dd' ? '2026-12-10' : fmt(d, tz, f));
   assert.equal(plain(ctx.osoujiDuty_(ME)).mine[2], 'R3');
+});
+
+// ── 毎週金曜の確認（純水器の pH など・2026-12-09）──
+test('毎週金曜: 金曜だけ、当番の人みんなの分に入る（ほかの曜日は出ない・当番でない人には出ない）', () => {
+  const t = { places: [P('D1', 'daily'), P('R1', 'rot'), P('PH', 'fri')], people: [{ staffId: 'STAFF-T1', name: 'a' }, { staffId: 'STAFF-T2', name: 'b' }], visits: [], lead: 3 };
+  const fri = '2026-12-11', thu = '2026-12-10';
+  assert.ok(plan(t, [], fri, 'STAFF-T1').mine.includes('PH'));
+  assert.ok(plan(t, [], fri, 'STAFF-T2').mine.includes('PH'));
+  assert.ok(!plan(t, [], thu, 'STAFF-T1').mine.includes('PH'));
+  assert.deepEqual(plan(t, [], fri, 'STAFF-T9').mine, []);
+  // 金曜の確認は「順番」の進み方に関わらない
+  assert.equal(plan(t, [{ date: fri, room: 'PH', staffId: 'STAFF-T1' }], '2026-12-12', 'STAFF-T1').rot, 'R1');
 });
