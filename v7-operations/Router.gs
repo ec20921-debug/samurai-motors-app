@@ -498,6 +498,11 @@ function doPost(e) {
 
       case 'osouji_photo':
         return jsonOut(osoujiPhoto_(body));
+      // ── おそうじ当番（OsoujiDuty.gs・2026-12-09）── 今日の当番を返す／1か所ぶんの完了（前と後の写真）を受け取る
+      case 'osouji_duty':
+        return jsonOut(osoujiDuty_(body));
+      case 'osouji_done':
+        return jsonOut(osoujiDone_(body));
 
       // ── 撥水モニター施策 ──
       // water_repellent_lookup（モニターID だけで撥水モニターの行を丸ごと返していた: 会社名・経営者/ドライバーの

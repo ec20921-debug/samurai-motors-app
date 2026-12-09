@@ -103,9 +103,9 @@ var FIELD_LINK_SHEET_ = 'アプリと鍵';
 var FIELD_LINK_SEND_MARK_ = '送る';
 var FIELD_LINK_SENT_BY_ = '勤務Bot（本人の Telegram へ）';
 
-function fieldLinkMessage_(staff) {
-  var link = FIELD_APP_URL_ + '?u=' + encodeURIComponent(staff.chatId) + '&k=' + fieldLinkKey_(staff.chatId);
-  return '🔗 FIELD — ' + (staff.nameEn || staff.nameJp) + '\n' + link + '\n\n' +
+function fieldLinkMessage_(staff, baseUrl, title) {
+  var link = (baseUrl || FIELD_APP_URL_) + '?u=' + encodeURIComponent(staff.chatId) + '&k=' + fieldLinkKey_(staff.chatId);
+  return (title || '🔗 FIELD') + ' — ' + (staff.nameEn || staff.nameJp) + '\n' + link + '\n\n' +
     'FIELD៖ យើងចុចតំណដែលមកក្នុង Telegram ឱ្យជាប់ រួចជ្រើស “Open in Safari”\n' +
     'យើងចុចប៊ូតុងចែករំលែកខាងក្រោម (ការ៉េ មានព្រួញឡើងលើ)\n' +
     'យើងចុច “Add to Home Screen” រួចចុច “Add” ខាងលើស្ដាំ\n' +
@@ -113,7 +113,16 @@ function fieldLinkMessage_(staff) {
     '（リンクを長押し →「Safari で開く」→ 共有 →「ホーム画面に追加」。このリンクは人に教えない）';
 }
 
-function fieldLinkSendMarked() {
+function fieldLinkSendMarked() { return fieldLinkSendMarked_(FIELD_LINK_SEND_MARK_, '', ''); }
+
+// 試し用の置き場（field-next/）のリンクを送る（2026-12-09）。本番に出す前に、決めた人の端末だけで先に試すため。
+//   使い方は上と同じで、書く言葉だけちがう:「アプリと鍵」のその人の FIELD の行の「…出した日」に「試す」→ GAS エディタで fieldTrialLinkSendMarked を実行
+//   鍵は本番と同じ（その人の鍵）。文は本番のリンクと同じ文をそのまま使う（クメール語を言いかえない）
+var FIELD_TRIAL_URL_ = 'https://ec20921-debug.github.io/samurai-motors-miniapp/field-next/';
+var FIELD_TRIAL_MARK_ = '試す';
+function fieldTrialLinkSendMarked() { return fieldLinkSendMarked_(FIELD_TRIAL_MARK_, FIELD_TRIAL_URL_, '🧪 FIELD（TEST）'); }
+
+function fieldLinkSendMarked_(mark, baseUrl, title) {
   var sheet = getSheet(FIELD_LINK_SHEET_);
   var values = sheet.getDataRange().getValues();
   if (!values.length) throw new Error('❌ 「アプリと鍵」が空です');
@@ -127,7 +136,7 @@ function fieldLinkSendMarked() {
   var sent = 0, skipped = 0;
   for (var r = 1; r < values.length; r++) {
     var row = values[r];
-    if (String(row[cDay]).trim() !== FIELD_LINK_SEND_MARK_) continue;
+    if (String(row[cDay]).trim() !== mark) continue;
     if (String(row[cApp]).trim().indexOf('FIELD') !== 0) continue;
     var staffId = String(row[cId]).trim();
     if (done[staffId]) continue;
@@ -138,7 +147,7 @@ function fieldLinkSendMarked() {
       continue;
     }
     // プレビューを切る（Telegram のサーバーが鍵つきのアドレスを読みに行かないように）
-    var res = sendMessage(BOT_TYPE.INTERNAL, s.chatId, fieldLinkMessage_(s), { link_preview_options: { is_disabled: true } });
+    var res = sendMessage(BOT_TYPE.INTERNAL, s.chatId, fieldLinkMessage_(s, baseUrl, title), { link_preview_options: { is_disabled: true } });
     if (!res || !res.ok) {
       Logger.log('⚠️ ' + staffId + '：送信に失敗（本人が勤務Bot に START していない・ブロックしている等）');
       skipped++;
