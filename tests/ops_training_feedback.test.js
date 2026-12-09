@@ -96,6 +96,7 @@ function makeCtx(opts) {
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(OPS, 'TrainingLog.gs'), 'utf8'), ctx, { filename: 'TrainingLog.gs' });
   vm.runInContext(fs.readFileSync(path.join(OPS, 'TrainingFeedback.gs'), 'utf8'), ctx, { filename: 'TrainingFeedback.gs' });
+  vm.runInContext(fs.readFileSync(path.join(OPS, 'StudyDigest.gs'), 'utf8'), ctx, { filename: 'StudyDigest.gs' });   // 送り先（studyThreadId_）
   return { ctx, sent, logs, props, state };
 }
 

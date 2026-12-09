@@ -121,21 +121,32 @@ main.flow{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .tabs[hidden]{display:none}
 .tabs.three{grid-template-columns:repeat(3,1fr)}
 .tabs.four{grid-template-columns:repeat(4,1fr)}
+.tabs.five{grid-template-columns:repeat(5,1fr)}
+.tabs.five .tab{font-size:12px}
 .tab[hidden]{display:none}
 /* SCOUT タブ: 営業アプリ（../saleslog-internal.html）を同じ画面の中で開く（2026-10-25・アイコンを1つにするため） */
-.scout-wrap{position:fixed;left:0;right:0;top:0;bottom:calc(66px + env(safe-area-inset-bottom,0px));z-index:30;background:#fff;padding-top:env(safe-area-inset-top,0px)}
+.scout-wrap{position:fixed;left:0;right:0;top:0;bottom:calc(66px + env(safe-area-inset-bottom,0px));z-index:30;background:#fff;padding-top:env(safe-area-inset-top,0px);display:flex;flex-direction:column}
 .scout-wrap[hidden]{display:none}
-.scout-wrap iframe{width:100%;height:100%;border:0;display:block}
+.scout-wrap iframe{flex:1;width:100%;border:0;display:block;min-height:0}
+/* 営業（SCOUT）の入口は右上の小さいボタン（2026-12-09・下のタブは 作業・出退勤・経費・在庫 の4つ） */
+.iconbtn.hscout{width:38px;height:38px;border-radius:10px;color:var(--sub)}
+.iconbtn.hscout svg{width:20px;height:20px}
 /* おそうじ（2026-12-07）: 出退勤タブのカードから、おそうじアプリを同じ画面の中で開く（アイコンを1つ減らすため） */
 .osj-wrap{position:fixed;left:0;right:0;top:0;bottom:calc(66px + env(safe-area-inset-bottom,0px));z-index:30;background:#f3f4f6;padding-top:env(safe-area-inset-top,0px);display:flex;flex-direction:column}
 .osj-wrap[hidden]{display:none}
-.osj-wrap .osj-back{flex:none;align-self:flex-start;margin:6px 10px;padding:8px 14px;min-height:44px;border:1px solid #c9d1dc;border-radius:999px;background:#fff;font-size:15px;font-weight:700;color:#1d2733}
+.osj-wrap .osj-back,.scout-wrap .osj-back{flex:none;align-self:flex-start;margin:6px 10px;padding:8px 14px;min-height:44px;border:1px solid #c9d1dc;border-radius:999px;background:#fff;font-size:15px;font-weight:700;color:#1d2733}
 .osj-wrap iframe{flex:1;width:100%;border:0;display:block;min-height:0}
 .osj-card{display:flex;align-items:center;gap:12px;width:100%;margin-top:12px;padding:16px;text-align:left;font:inherit;color:inherit;cursor:pointer}
 .osj-card .osj-ico{font-size:30px;line-height:1;flex:none}
 .osj-card .osj-t{flex:1;min-width:0;font-size:17px;font-weight:700;line-height:1.5}
 .osj-card .osj-n{flex:none;font-size:22px;font-weight:700}
 .osj-card .osj-n.done{color:#1f9d55}
+/* 朝の順番と、今日のおそうじ当番（2026-12-09） */
+.flowline{background:var(--gold-bg);color:var(--gold);border-radius:12px;padding:10px 14px;font-size:15px;font-weight:700;line-height:1.6}
+.duty .body{gap:8px}
+.duty .opt .no{flex:none;min-width:44px;padding:0 6px;height:44px;border-radius:10px;background:var(--band);display:grid;place-items:center;font-size:15px;font-weight:700;font-family:system-ui,sans-serif}
+.duty .opt.fin{border-color:var(--green);background:var(--green-bg);color:var(--green)}
+.duty .more{min-height:48px;border:2px dashed #b9c3cf;border-radius:12px;font-size:15px;font-weight:700;color:var(--sub);width:100%}
 .tab{height:66px;display:grid;place-items:center;align-content:center;gap:3px;color:#5d6878;position:relative;font-size:13px;font-weight:700;line-height:1.15}
 .tab svg{width:26px;height:26px}
 .tab[aria-selected="true"]{color:var(--blue);background:var(--blue-bg)}
@@ -159,6 +170,21 @@ main.tabbed{padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}
 .memo-in{width:100%;min-height:52px;border:2px solid var(--amber);border-radius:12px;padding:10px 12px;font-size:17px;background:#fff}
 .exp-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid #e7ebf1;font-size:15px}
 .exp-row:last-child{border-bottom:0}
+/* 在庫タブ（棚卸し・2026-12-08） */
+.inv-row{display:grid;grid-template-columns:72px 1fr;gap:10px;padding:12px 0;border-bottom:1px solid #e7ebf1}
+.inv-row:last-child{border-bottom:0}
+.inv-ph{position:relative;width:72px;height:72px;border-radius:10px;background:#fff;border:1px solid #e1e6ed;display:grid;place-items:center;font-size:24px;overflow:hidden}
+.inv-ph img{position:absolute;top:3px;left:3px;width:66px;height:66px;max-width:none;object-fit:contain}   /* 商品の全体を見せる。大きさは px で決める（iPhone の Safari は、グリッドの中の height:100% が効かず縦長の写真がはみ出す・2026-12-09） */
+.inv-nm{font-weight:700;line-height:1.3}
+.inv-sub{font-size:13px;color:var(--sub);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.inv-pill{font-size:12px;font-weight:700;padding:1px 8px;border-radius:99px}
+.inv-pill.low{color:var(--red);background:var(--red-bg)} .inv-pill.ok{color:var(--green);background:var(--green-bg)} .inv-pill.no{color:var(--sub);background:#eef1f5}
+.inv-ctl{display:flex;gap:8px;align-items:center;margin-top:8px}
+.inv-ctl button{width:52px;height:52px;border-radius:12px;border:2px solid #b9c3cf;background:#fff;font-size:26px;font-weight:700;line-height:1}
+.inv-ctl input{width:96px;height:52px;border:2px solid #b9c3cf;border-radius:12px;font-size:24px;font-weight:700;text-align:center;background:#fff}
+.inv-ctl input.set{border-color:var(--blue);background:var(--blue-bg)}
+.inv-ctl .u{font-size:15px;color:var(--sub)}
+.inv-row.low .inv-ctl input.set{border-color:var(--red);background:var(--red-bg)}
 .exp-row b{font-size:17px;white-space:nowrap}
 
 /* ── 今日: 打刻ストリップ ── */
@@ -368,11 +394,11 @@ body.test .bar::before{content:"🧪 TEST";position:absolute;right:12px;top:-30p
   <button type="button" class="tab" role="tab" data-tab="expense" aria-selected="false">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span id="tabExpL"></span>
   </button>
-  <button type="button" class="tab" role="tab" data-tab="scout" aria-selected="false" id="tabScout" hidden>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l1.5-5h15L21 9"/><path d="M4 9v11h16V9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M10 20v-5h4v5"/></svg><span id="tabScoutL"></span>
+  <button type="button" class="tab" role="tab" data-tab="stock" aria-selected="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg><span id="tabStockL"></span>
   </button>
 </nav>
-<div class="scout-wrap" id="scoutWrap" hidden></div>
+<div class="scout-wrap" id="scoutWrap" hidden><button type="button" class="osj-back" id="scoutBack"></button></div>
 <div class="osj-wrap" id="osjWrap" hidden><button type="button" class="osj-back" id="osjBack"></button></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="busyov" id="busy" hidden><div id="busyT"></div></div>
@@ -382,9 +408,10 @@ body.test .bar::before{content:"🧪 TEST";position:absolute;right:12px;top:-30p
 // ═══════════════════════════════════════════════════════════════
 //  設定
 // ═══════════════════════════════════════════════════════════════
-var APP_VERSION = 'field-20261207-170331';   // stamp_build.py が同期時に書き換える
+var APP_VERSION = 'field-20261209-105123';   // stamp_build.py が同期時に書き換える
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbwV8eVN6KJvfMnQLkNmbOqYsjpvQSJTCqk40kfyMFzRjxFItJ8-4VxOV4U9MojLH4U/exec';
 var OLD_APP_URL = '../job-manager.html';
+var OSJ_URL = '../../samurai-osouji/';   // おそうじの画面（同じ置き場）
 // 勤怠・経費・（今後）営業は勤務Bot側の GAS（v7-operations）。日報はこのアプリでは扱わない（2026-10-24 別管理）
 var OPS_URL = 'https://script.google.com/macros/s/AKfycbxHLCD6vhnNZhSywyWmpaUuwt1goC4n9pwLNNlVzo-3gp9eSwAIMU_EXWPVdbt9Vw/exec';
 
@@ -409,7 +436,14 @@ var T_JA = {
   // お店の仕事・出退勤タブ（2026-10-27）
   tab_work:'作業',
   tab_att:'出退勤',
-  osj_title:'朝のおそうじ',
+  // 在庫タブ（棚卸し・2026-12-08）
+  tab_stock:'在庫', stock_req_title:'ここに無い物を知らせる', stock_req_hint:'在庫の一覧に無い物があったら、名前を書いて送ってください。会社が一覧に足します', stock_req_ph:'物の名前を書く', stock_req_send:'会社に送る', stock_req_sent:'送りました。ありがとう', stock_req_need:'先に、物の名前を書いてください', exp_view_only:'経費の入力は、お金の担当の人だけができます。', stock_title:'在庫を数える', stock_hint2:'数えて、今ある数を入れてください（−と＋でも変えられます）', stock_friday:'毎週金曜日に数えます',
+  stock_low:'少ない', stock_ok:'OK', stock_notyet:'まだ数えていない', stock_last:'前回', stock_counted:'数えた', stock_send:'棚卸しを送る',
+  stock_missing:'まだ数えていない物が {n} 個あります。このまま送りますか？', stock_load_failed:'在庫の一覧を読めませんでした。電波のある所でもう一度開いてください',
+  stock_done_week:'今週はもう数えました（{d}）。もう一度送ってもかまいません', stock_saved:'保存しました。電波が戻ると自動で送ります',
+  unit_sheet:'枚', unit_bottle:'本', unit_roll:'巻', unit_set:'台', unit_piece:'個',
+  osj_title:'朝のおそうじ', att_flow:'① おそうじ当番　② 9:00までに出勤', osj_mine:'今日のあなたの当番', osj_rest:'今日はお休み', osj_none:'今日の当番はありません',
+  osj_by:'{d} までに', osj_other:'ほかの場所も見る', osj_load_ng:'当番の表を読めませんでした。電波のある所でもう一度開いてください',
   sj_start:'🏪 お店の仕事を始める',
   sj_start_s:'呼ばれたらここから。お店を選ぶ画面へ',
   sj_fav:'よく行くお店',
@@ -501,7 +535,7 @@ var T_JA = {
   tab_expense:'経費', exp_receipt:'レシートを撮る', exp_recent:'最近の登録', it_fuel:'ガソリン', it_fuel_ex:'例: バイクのガソリン', it_chem:'洗車の薬', it_chem_ex:'例: スプレー・ワックス・シャンプー（車に使って、なくなるもの）', it_tools:'道具', it_tools_ex:'例: クロス・バケツ・手袋（何回も使うもの）', it_bike:'バイクの修理', it_bike_ex:'例: パンク修理・オイル交換', it_parking:'駐車代', it_parking_ex:'例: 駐車場・通行料', it_flyer:'チラシ印刷', it_flyer_ex:'例: チラシ・ポスター・名刺', it_phone:'電話代', it_phone_ex:'例: 電話のチャージ・インターネット', it_util:'店の電気・水道', it_util_ex:'例: 電気代・水道代', it_other:'そのほか', it_other_ex:'例: 上にないもの（何を買ったか書いてください）', memo_required:'何を買ったか書いてください', exp_amount_req:'金額を入れてください', exp_no_receipt_q:'レシートの写真がありません。このまま保存しますか？', exp_saved:'経費を保存しました。電波があれば送ります'
 };
 /*KM-START*/
-var T_KM = {"tab_today":"ថ្ងៃនេះ","tab_scout":"ចុះជួបហាង","next_title":"ការកក់បន្ទាប់","btn_map":"ផែនទី","no_jobs":"ថ្ងៃនេះមិនមានការកក់ទេ","tomorrow":"ថ្ងៃស្អែក","job_precheck":"ពិនិត្យមុនធ្វើការ","photo_before":"រូបថតមុនលាង","photo_after":"រូបថតក្រោយលាង","btn_start":"ចាប់ផ្ដើម","btn_finish":"រួចរាល់","btn_save":"រក្សាទុក","btn_next":"បន្ទាប់","btn_back":"ថយក្រោយ","chk_engine":"ម៉ាស៊ីនដើរ","chk_lights":"ភ្លើង","chk_windows":"កញ្ចក់ទ្វារ","chk_wipers":"ដងជូតកញ្ចក់","chk_ac":"ម៉ាស៊ីនត្រជាក់","chk_ok":"ធម្មតា","chk_ng":"ខូច","damage_title":"ស្នាមកោស / ស្នាមជ្រុញ","damage_tap":"ចុចលើកន្លែងដែលមានស្នាម","damage_none":"គ្មានស្នាម","damage_photo":"ថតរូបស្នាម","side_front":"មុខ","side_rear":"ក្រោយ","side_left":"ឆ្វេង","side_right":"ស្ដាំ","part_windshield":"កញ្ចក់មុខ","part_hl_left":"ចង្កៀងមុខឆ្វេង","part_hl_right":"ចង្កៀងមុខស្តាំ","part_seat_front":"កៅអីមុខ","part_seat_rear":"កៅអីក្រោយ","btn_retake":"ថតម្ដងទៀត","btn_ok":"យល់ព្រម","lbl_required":"ត្រូវការ","lbl_optional":"ស្រេចចិត្ត","lbl_photos":"រូបថត","now_doing":"សេវាកំពុងធ្វើ","svc_wash":"លាងសម្អាត","svc_glass":"ស្រោបកញ្ចក់","svc_headlight":"ខាត់ចង្កៀងមុខ","svc_body":"ខាត់ខ្លួនរថយន្ត","svc_done_q":"សូមចុចសេវាទាំងអស់ដែលបានធ្វើ","work_time":"រយៈពេលធ្វើការ","pay_title":"ការទូទាត់","pay_cash":"សាច់ប្រាក់","pay_aba":"ABA","pay_shop":"រថយន្តរបស់ហាង (ហាងបង់)","pay_free":"ឥតគិតថ្លៃ (សាកល្បង)","pay_later":"មិនទាន់បង់","amount":"ទឹកប្រាក់","shop_pick":"ហាងដៃគូណា?","shop_none":"មិនជ្រើសរើស (មិនដឹង)","shop_need":"បើជាការងាររបស់ហាងដៃគូ សូមជ្រើសរើសហាង","src_title":"អតិថិជនមកពីណា?","src_shop":"ហាងដៃគូ","src_flyer":"ខិត្តប័ណ្ណ","src_facebook":"Facebook","src_repeat":"អតិថិជនចាស់","src_walkin":"ជួបផ្ទាល់","cust_name":"ឈ្មោះអតិថិជន","car":"រថយន្ត","plate":"ស្លាកលេខ","size_sedan":"សេដាន ឬ តូចជាង","size_suv":"SUV ឬ ធំជាង","place_store":"នៅហាង","place_delivery":"ដឹកជញ្ជូន","note":"កំណត់សម្គាល់","offline_saved":"បានរក្សាទុកក្នុងទូរស័ព្ទ។ នឹងផ្ញើពេលមានអ៊ីនធឺណិត","sent":"បានផ្ញើ","new_job":"ភ្ញៀវក្រៅពីហាងដៃគូ","new_job_s":"បុគ្គល (រួមទាំងក្នុងប្រតិទិន) / ខុនដូ (ដូចជា Picasso)","cal_chip":"ប្រតិទិន","all_day":"ទាំងថ្ងៃ","res_title":"ភ្ញៀវប្រភេទណា?","res_none":"បុគ្គល","res_resident":"អ្នករស់នៅ","res_staff":"បុគ្គលិកអគារ","room_opt":"លេខបន្ទប់ (គ្មានក៏បាន)","res_note":"រូបថតមុន និងក្រោយធ្វើសេវា នឹងទៅដល់ក្រុម Telegram របស់អគារនេះ (មិនបង្ហាញទឹកប្រាក់ទេ)","jobs_done":"បានបញ្ចប់","total":"សរុប","free_demo":"លាងសាកល្បង (ឥតគិតថ្លៃ)","minutes":"នាទី","ob_pending":"មានការងារ {n} មិនទាន់បានផ្ញើ","ob_sending":"កំពុងផ្ញើ…","ob_all_sent":"បានផ្ញើទាំងអស់","ob_review":"មានកំណត់ត្រាដែលផ្ញើមិនបាន។ សូមទាក់ទងអ្នកគ្រប់គ្រង","ob_send_now":"ផ្ញើឥឡូវនេះ","send_wait":"កំពុងផ្ញើ… នៅសល់ {n} ការងារ។ សូមទុកអេក្រង់នេះបើកសិន","send_ok":"បានផ្ញើរួចរាល់។ អាចដាក់ទូរស័ព្ទចុះបានហើយ","send_later":"អ៊ីនធឺណិតខ្សោយ។ នឹងផ្ញើដោយស្វ័យប្រវត្តិ ពេលបើកកម្មវិធីលើកក្រោយ","update_ready":"មានកំណែថ្មី។ ចុចដើម្បីធ្វើបច្ចុប្បន្នភាព","confirm_leave":"ផ្អាកការងារឬទេ? (កំណត់ត្រានៅតែនៅក្នុងទូរស័ព្ទ)","draft_restored":"បានបន្តពីលើកមុន","old_app":"បើកកម្មវិធីចាស់ (ជជែក / យុទ្ធនាការ)","loading":"កំពុងផ្ទុក…","load_failed":"ផ្ទុកការកក់មិនបាន។ កំពុងបង្ហាញបញ្ជីលើកមុន","refresh":"ផ្ទុកឡើងវិញ","install_title":"បន្ថែមទៅអេក្រង់ដើម","install_ios":"ចុចប៊ូតុងចែករំលែករបស់ Safari → «បន្ថែមទៅអេក្រង់ដើម» (Add to Home Screen)","install_android":"ចុចម៉ឺនុយនៅជ្រុងខាងលើស្តាំ → «បន្ថែមទៅអេក្រង់ដើម» (Add to Home screen)","pick_menu":"ជ្រើសរើសសេវា","job_running":"មានការងារកំពុងធ្វើ។ សូមបន្ត","no_name":"គ្មានឈ្មោះ","punch_title":"ចុះវត្តមាន","punch_in":"ចូលធ្វើការ","punch_out":"ចេញពីការងារ","st_not_yet":"មិនទាន់ចុះ","st_working":"កំពុងធ្វើការ","st_off":"បានចេញពីការងារ","gps_ok":"GPS បានហើយ","gps_ng":"រកទីតាំងមិនឃើញ (ចុះវត្តមានបានដដែល)","need_link":"សូមបើកតាមតំណផ្ទាល់ខ្លួនរបស់អ្នក។ សូមសុំតំណពី Daisuke","link_bad":"តំណនេះប្រើមិនបានទេ។ សូមសុំតំណថ្មីពី Daisuke","not_staff":"អ្នកមិនទាន់ត្រូវបានចុះឈ្មោះជាបុគ្គលិកទេ។ សូមទាក់ទង Daisuke","confirm_out":"ចេញពីការងារឬទេ?","punch_saved":"បានកត់ត្រាម៉ោង","tab_expense":"ចំណាយ","exp_receipt":"ថតបង្កាន់ដៃ","exp_recent":"បានកត់ត្រាថ្មីៗ","it_fuel":"សាំង","it_fuel_ex":"សាំងម៉ូតូ","it_chem":"ថ្នាំលាង","it_chem_ex":"ស្ព្រាយ / ក្រេម / សាប៊ូ (ប្រើអស់)","it_tools":"ឧបករណ៍","it_tools_ex":"កន្សែង / ធុង / ស្រោមដៃ (ប្រើបានច្រើនដង)","it_bike":"ជួសជុលម៉ូតូ","it_bike_ex":"បិទកង់ / ដូរប្រេង","it_parking":"ចតឡាន / ថ្លៃផ្លូវ","it_parking_ex":"ចំណតឡាន / ថ្លៃផ្លូវ","it_flyer":"បោះពុម្ពខិត្តប័ណ្ណ","it_flyer_ex":"ខិត្តប័ណ្ណ / ផ្ទាំងផ្សាយ / កាតឈ្មោះ","it_phone":"ថ្លៃទូរស័ព្ទ","it_phone_ex":"កាតទូរស័ព្ទ / អ៊ីនធឺណិត","it_util":"ភ្លើងហាង / ទឹកហាង","it_util_ex":"ថ្លៃភ្លើង / ថ្លៃទឹក","it_other":"ផ្សេងៗ","it_other_ex":"មិនមានខាងលើ (សូមសរសេរ)","memo_required":"សូមសរសេរថាទិញអ្វី","exp_amount_req":"សូមបញ្ចូលចំនួនលុយ","exp_no_receipt_q":"មិនទាន់មានរូបថតបង្កាន់ដៃទេ។ រក្សាទុកដោយគ្មានរូបថតឬទេ?","exp_saved":"បានរក្សាទុកការចំណាយ។ នឹងផ្ញើពេលមានអ៊ីនធឺណិត","pay_qr":"ទទួលលុយតាម ABA QR","pay_shopref":"ភ្ញៀវដែលហាងបានណែនាំមក","amt_split":"តម្លៃសេវា {list}$ → យើងទទួល {amt}$ (ហាងទទួលបាន {rate}%)","shop_need2":"សូមជ្រើសរើសហាងសិន (ទឹកប្រាក់នឹងបំពេញឱ្យដោយស្វ័យប្រវត្តិ)","pay_hint":"ទទួលលុយតាម QR តែប៉ុណ្ណោះ (មិនទទួលសាច់ប្រាក់ទេ)","tab_work":"ការងារ","tab_att":"ចុះវត្តមាន","osj_title":"ការសម្អាតពេលព្រឹក","sj_start":"🏪 ចាប់ផ្ដើមការងាររបស់ហាងដៃគូ","sj_start_s":"ពេលហាងហៅ ចាប់ផ្ដើមនៅទីនេះ។ ទៅអេក្រង់ជ្រើសហាង","sj_fav":"ហាងដែលទៅញឹកញាប់","sj_bk_none":"📅 ការកក់ថ្ងៃនេះ៖ គ្មាន","sj_pick":"ជ្រើសហាង","sj_search":"🔍 ស្វែងរកតាមឈ្មោះហាង (វាយ 2-3 អក្សរក៏បាន)","sj_fav_order":"តាមលំដាប់ហាងដែលទៅញឹកញាប់","sj_all":"ហាងទាំងអស់ (តាមលំដាប់ ABC)","sj_new":"+ ហាងថ្មី (មិនទាន់មានក្នុងបញ្ជី)<small>បញ្ចូលឈ្មោះ ហើយចាប់ផ្ដើមភ្លាមបាន។ រូបថត និងការស្នើសុំទូទាត់ប្រាក់ ទៅដល់ខាងជប៉ុន ហើយពេលមានក្រុមរួច ហាងនឹងបង្ហាញក្នុងបញ្ជី</small>","sj_mode":"ការងាររបស់ហាងដៃគូ","sj_who_shop":"រថយន្តរបស់ហាង","sj_who_ref":"ភ្ញៀវដែលហាងបានណែនាំមក","sj_plate":"ស្លាកលេខ / លេខតួ (គ្មានក៏បាន)","sj_shoot":"📷 ថត","sj_svc":"សេវា","sj_pay_shop":"ទឹកប្រាក់ដែលហាងបង់","sj_pay_ref":"តម្លៃរបស់ភ្ញៀវដែលហាងបានណែនាំមក","sj_later_ok":"កែពេលក្រោយបាន","sj_diff":"ធៀបនឹងតម្លៃប្រហែល {s}{v}$","sj_diff_eq":"ស្មើតម្លៃប្រហែល","sj_rp":"រថយន្តធ្លាប់បាញ់ថ្នាំឡើងវិញ?","sj_rp_s":"តែពេលខាត់ប៉ុណ្ណោះ","sj_yes":"ធ្លាប់","sj_no":"មិនធ្លាប់","sj_unk":"មិនដឹង","sj_rp_note":"⚠ មុនធ្វើការ សូមប្រាប់ហាងថា «ថ្នាំលាបអាចរបក»។ ខាត់ស្រាលៗ","sj_next_photos":"▶ ទៅរូបថតមុនធ្វើសេវា","sj_dmg":"🩹 ស្នាមកោស / ស្នាមជ្រុញ / កន្លែងគួរកត់សម្គាល់","sj_dmg_note":"បើគ្មានស្នាម សូមចុច «គ្មានស្នាម» (ត្រូវចុចមួយណាមួយ ទើបទៅមុខបាន)","sj_go":"▶ ចាប់ផ្ដើម<small>រូបថត និង «ស្នាមដែលមានតាំងពីមុនធ្វើសេវា» ផ្ញើទៅហាង</small>","sj_edit":"💲 កែតម្លៃ (ឥឡូវ ","sj_edit_note":"បើនិយាយជាមួយហាងហើយតម្លៃប្ដូរ អាចកែពីទីនេះភ្លាម","sj_preview":"អ្វីដែលនឹងផ្ញើទៅក្រុមរបស់ហាង","sj_tg_end":"✅ ការងារបញ្ចប់ហើយ (តាមការស្នើសុំ របស់ហាងអ្នក)","sj_tg_after":"📷 រូបថតក្រោយធ្វើសេវា ↓","sj_tg_req":"🧾 ការស្នើសុំទូទាត់ប្រាក់","sj_tg_due":"💰 ទឹកប្រាក់ត្រូវបង់:","sj_tg_scan":"📱 សូមស្កេន QR ខាងលើ ដើម្បីបង់ប្រាក់ឱ្យ Samurai Motors។","sj_amt_s":"កែនៅទីនេះក៏បាន","sj_free_q":"🎁 ប្ដូរជាការសាកល្បងឥតគិតថ្លៃ","sj_free_btn":"ប្ដូរ","sj_send":"📨 ផ្ញើទៅហាង<small>រូបថតក្រោយធ្វើសេវា + ការស្នើសុំទូទាត់ប្រាក់ (QR)</small>","sj_sent_t":"បានផ្ញើហើយ","sj_home":"ត្រឡប់ទៅផ្ទាំងការងារ","sj_gps":"📡 កត់ត្រាទីតាំង (GPS) ជាមួយផងដែរ","sj_fix":"✎ កែ","sj_sent":"បានផ្ញើទៅ {shop} ហើយ","sj_again":"+ រថយន្ត 1 គ្រឿងទៀត នៅហាងដដែល<small>ចាប់ផ្ដើមដោយមាន {shop} រួចហើយ</small>","sj_guide_shop":"តម្លៃប្រហែល {v}$ (តម្លៃសម្រាប់ហាង)","sj_guide_ref":"តម្លៃប្រហែល {v}$","sj_new_name":"ឈ្មោះហាងថ្មី","sj_none":"រកមិនឃើញទេ។ សូមចុច «ហាងថ្មី» ហើយបញ្ចូលឈ្មោះហាង","sj_price_need":"សូមបញ្ចូលទឹកប្រាក់ដែលបានព្រមព្រៀងជាមួយហាង","sj_no_guide":"គ្មានតម្លៃប្រហែល (សូមបញ្ចូលទឹកប្រាក់ដែលបានព្រមព្រៀងជាមួយហាង)","sj_off_q":"{v}$ ត្រឹមត្រូវឬទេ? (តម្លៃប្រហែល {g}$)","sj_off_yes":"ត្រឹមត្រូវ ផ្ញើ","sj_dmg_need_photo":"សូមថតរូបស្នាម (ម្ដងមួយកន្លែង)","sj_off_q0":"{v}$ ត្រឹមត្រូវឬទេ?","job_cancel":"🗑 បោះបង់ការងារនេះ (ធ្វើតេស្តកម្មវិធី ឬចុចខុស)","job_cancel_q":"បោះបង់ការងារនេះឬទេ?\nនឹងមិនមានការកត់ត្រាតម្លៃសេវា និងការស្នើសុំទូទាត់ប្រាក់ (QR) ទេ។\nបើអ្នកបានធ្វើការងារលើរថយន្តពិតប្រាកដ (រួមទាំងការងារ «ឥតគិតថ្លៃ (សាកល្បង)») សូមកុំបោះបង់ សូមបន្តធ្វើរហូតដល់ចប់។","job_cancelled":"បានបោះបង់ការងារនេះហើយ","job_cancel_ng":"បានផ្ញើកំណត់ត្រាបញ្ចប់នៃការងារនេះរួចហើយ ដូច្នេះមិនអាចបោះបង់បានទេ។ សូមទាក់ទងអ្នកគ្រប់គ្រង","pause_btn":"ផ្អាកមួយភ្លែត","pause_btn_s":"ឈប់រាប់រយៈពេលធ្វើការ","resume_btn":"បន្តការងារ","paused_now":"កំពុងផ្អាក (ឈប់រាប់រយៈពេលធ្វើការ)","paused_total":"រយៈពេលផ្អាក","reg_title":"អតិថិជនចាស់ (ចុចដើម្បីបញ្ចូល)","reg_hit":"តើជារថយន្តនេះឬទេ? (ចុចដើម្បីបញ្ចូល)","reg_last":"លើកមុន {d}","reg_on":"រូបថតនឹងផ្ញើទៅ Telegram របស់ {name} ដោយស្វ័យប្រវត្តិ","reg_on_noname":"រូបថតនឹងផ្ញើទៅ Telegram របស់អតិថិជននេះដោយស្វ័យប្រវត្តិ","reg_clear":"មិនមែនអ្នកនេះ","qr_card":"ការផ្ញើរូបថតជូនអតិថិជន","qr_btn":"បង្ហាញ QR","qr_btn_s":"ឱ្យអតិថិជនស្កេនដោយទូរស័ព្ទខ្លួនឯង","qr_again":"បង្ហាញ QR ម្តងទៀត","qr_staff":"នៅពេលអតិថិជនស្កេន រូបថតមុនលាង / ក្រោយលាង នឹងផ្ញើទៅ Telegram របស់អតិថិជន។ ចាប់ពីលើកក្រោយ គ្រាន់តែវាយស្លាកលេខ រូបថតក៏ត្រូវផ្ញើទៅដែរ","qr_offline":"មិនអាចបង្ហាញ QR បានទេនៅពេលនេះ (គ្មានអ៊ីនធឺណិត)។ សូមព្យាយាមម្តងទៀតនៅកន្លែងមានអ៊ីនធឺណិត","qr_close":"បិទ"};
+var T_KM = {"stock_req_title": "ការប្រាប់ពីទំនិញដែលមិនមានក្នុងបញ្ជី", "stock_req_hint": "បើមានទំនិញដែលមិនមានក្នុងបញ្ជីស្តុក សូមសរសេរឈ្មោះ រួចផ្ញើទៅក្រុមហ៊ុន។ ក្រុមហ៊ុននឹងបន្ថែមចូលក្នុងបញ្ជី", "stock_req_ph": "សរសេរឈ្មោះទំនិញ", "stock_req_send": "ផ្ញើទៅក្រុមហ៊ុន", "stock_req_sent": "បានផ្ញើហើយ អរគុណ", "stock_req_need": "សូមសរសេរឈ្មោះទំនិញសិន", "exp_view_only": "ការបញ្ចូលចំណាយ មានតែអ្នកទទួលបន្ទុកផ្នែកលុយប៉ុណ្ណោះដែលអាចធ្វើបាន។","tab_today":"ថ្ងៃនេះ","tab_scout":"ចុះជួបហាង","next_title":"ការកក់បន្ទាប់","btn_map":"ផែនទី","no_jobs":"ថ្ងៃនេះមិនមានការកក់ទេ","tomorrow":"ថ្ងៃស្អែក","job_precheck":"ពិនិត្យមុនធ្វើការ","photo_before":"រូបថតមុនលាង","photo_after":"រូបថតក្រោយលាង","btn_start":"ចាប់ផ្ដើម","btn_finish":"រួចរាល់","btn_save":"រក្សាទុក","btn_next":"បន្ទាប់","btn_back":"ថយក្រោយ","chk_engine":"ម៉ាស៊ីនដើរ","chk_lights":"ភ្លើង","chk_windows":"កញ្ចក់ទ្វារ","chk_wipers":"ដងជូតកញ្ចក់","chk_ac":"ម៉ាស៊ីនត្រជាក់","chk_ok":"ធម្មតា","chk_ng":"ខូច","damage_title":"ស្នាមកោស / ស្នាមជ្រុញ","damage_tap":"ចុចលើកន្លែងដែលមានស្នាម","damage_none":"គ្មានស្នាម","damage_photo":"ថតរូបស្នាម","side_front":"មុខ","side_rear":"ក្រោយ","side_left":"ឆ្វេង","side_right":"ស្ដាំ","part_windshield":"កញ្ចក់មុខ","part_hl_left":"ចង្កៀងមុខឆ្វេង","part_hl_right":"ចង្កៀងមុខស្តាំ","part_seat_front":"កៅអីមុខ","part_seat_rear":"កៅអីក្រោយ","btn_retake":"ថតម្ដងទៀត","btn_ok":"យល់ព្រម","lbl_required":"ត្រូវការ","lbl_optional":"ស្រេចចិត្ត","lbl_photos":"រូបថត","now_doing":"សេវាកំពុងធ្វើ","svc_wash":"លាងសម្អាត","svc_glass":"ស្រោបកញ្ចក់","svc_headlight":"ខាត់ចង្កៀងមុខ","svc_body":"ខាត់ខ្លួនរថយន្ត","svc_done_q":"សូមចុចសេវាទាំងអស់ដែលបានធ្វើ","work_time":"រយៈពេលធ្វើការ","pay_title":"ការទូទាត់","pay_cash":"សាច់ប្រាក់","pay_aba":"ABA","pay_shop":"រថយន្តរបស់ហាង (ហាងបង់)","pay_free":"ឥតគិតថ្លៃ (សាកល្បង)","pay_later":"មិនទាន់បង់","amount":"ទឹកប្រាក់","shop_pick":"ហាងដៃគូណា?","shop_none":"មិនជ្រើសរើស (មិនដឹង)","shop_need":"បើជាការងាររបស់ហាងដៃគូ សូមជ្រើសរើសហាង","src_title":"អតិថិជនមកពីណា?","src_shop":"ហាងដៃគូ","src_flyer":"ខិត្តប័ណ្ណ","src_facebook":"Facebook","src_repeat":"អតិថិជនចាស់","src_walkin":"ជួបផ្ទាល់","cust_name":"ឈ្មោះអតិថិជន","car":"រថយន្ត","plate":"ស្លាកលេខ","size_sedan":"សេដាន ឬ តូចជាង","size_suv":"SUV ឬ ធំជាង","place_store":"នៅហាង","place_delivery":"ដឹកជញ្ជូន","note":"កំណត់សម្គាល់","offline_saved":"បានរក្សាទុកក្នុងទូរស័ព្ទ។ នឹងផ្ញើពេលមានអ៊ីនធឺណិត","sent":"បានផ្ញើ","new_job":"ភ្ញៀវក្រៅពីហាងដៃគូ","new_job_s":"បុគ្គល (រួមទាំងក្នុងប្រតិទិន) / ខុនដូ (ដូចជា Picasso)","cal_chip":"ប្រតិទិន","all_day":"ទាំងថ្ងៃ","res_title":"ភ្ញៀវប្រភេទណា?","res_none":"បុគ្គល","res_resident":"អ្នករស់នៅ","res_staff":"បុគ្គលិកអគារ","room_opt":"លេខបន្ទប់ (គ្មានក៏បាន)","res_note":"រូបថតមុន និងក្រោយធ្វើសេវា នឹងទៅដល់ក្រុម Telegram របស់អគារនេះ (មិនបង្ហាញទឹកប្រាក់ទេ)","jobs_done":"បានបញ្ចប់","total":"សរុប","free_demo":"លាងសាកល្បង (ឥតគិតថ្លៃ)","minutes":"នាទី","ob_pending":"មានការងារ {n} មិនទាន់បានផ្ញើ","ob_sending":"កំពុងផ្ញើ…","ob_all_sent":"បានផ្ញើទាំងអស់","ob_review":"មានកំណត់ត្រាដែលផ្ញើមិនបាន។ សូមទាក់ទងអ្នកគ្រប់គ្រង","ob_send_now":"ផ្ញើឥឡូវនេះ","send_wait":"កំពុងផ្ញើ… នៅសល់ {n} ការងារ។ សូមទុកអេក្រង់នេះបើកសិន","send_ok":"បានផ្ញើរួចរាល់។ អាចដាក់ទូរស័ព្ទចុះបានហើយ","send_later":"អ៊ីនធឺណិតខ្សោយ។ នឹងផ្ញើដោយស្វ័យប្រវត្តិ ពេលបើកកម្មវិធីលើកក្រោយ","update_ready":"មានកំណែថ្មី។ ចុចដើម្បីធ្វើបច្ចុប្បន្នភាព","confirm_leave":"ផ្អាកការងារឬទេ? (កំណត់ត្រានៅតែនៅក្នុងទូរស័ព្ទ)","draft_restored":"បានបន្តពីលើកមុន","old_app":"បើកកម្មវិធីចាស់ (ជជែក / យុទ្ធនាការ)","loading":"កំពុងផ្ទុក…","load_failed":"ផ្ទុកការកក់មិនបាន។ កំពុងបង្ហាញបញ្ជីលើកមុន","refresh":"ផ្ទុកឡើងវិញ","install_title":"បន្ថែមទៅអេក្រង់ដើម","install_ios":"ចុចប៊ូតុងចែករំលែករបស់ Safari → «បន្ថែមទៅអេក្រង់ដើម» (Add to Home Screen)","install_android":"ចុចម៉ឺនុយនៅជ្រុងខាងលើស្តាំ → «បន្ថែមទៅអេក្រង់ដើម» (Add to Home screen)","pick_menu":"ជ្រើសរើសសេវា","job_running":"មានការងារកំពុងធ្វើ។ សូមបន្ត","no_name":"គ្មានឈ្មោះ","punch_title":"ចុះវត្តមាន","punch_in":"ចូលធ្វើការ","punch_out":"ចេញពីការងារ","st_not_yet":"មិនទាន់ចុះ","st_working":"កំពុងធ្វើការ","st_off":"បានចេញពីការងារ","gps_ok":"GPS បានហើយ","gps_ng":"រកទីតាំងមិនឃើញ (ចុះវត្តមានបានដដែល)","need_link":"សូមបើកតាមតំណផ្ទាល់ខ្លួនរបស់អ្នក។ សូមសុំតំណពី Daisuke","link_bad":"តំណនេះប្រើមិនបានទេ។ សូមសុំតំណថ្មីពី Daisuke","not_staff":"អ្នកមិនទាន់ត្រូវបានចុះឈ្មោះជាបុគ្គលិកទេ។ សូមទាក់ទង Daisuke","confirm_out":"ចេញពីការងារឬទេ?","punch_saved":"បានកត់ត្រាម៉ោង","tab_expense":"ចំណាយ","exp_receipt":"ថតបង្កាន់ដៃ","exp_recent":"បានកត់ត្រាថ្មីៗ","it_fuel":"សាំង","it_fuel_ex":"សាំងម៉ូតូ","it_chem":"ថ្នាំលាង","it_chem_ex":"ស្ព្រាយ / ក្រេម / សាប៊ូ (ប្រើអស់)","it_tools":"ឧបករណ៍","it_tools_ex":"កន្សែង / ធុង / ស្រោមដៃ (ប្រើបានច្រើនដង)","it_bike":"ជួសជុលម៉ូតូ","it_bike_ex":"បិទកង់ / ដូរប្រេង","it_parking":"ចតឡាន / ថ្លៃផ្លូវ","it_parking_ex":"ចំណតឡាន / ថ្លៃផ្លូវ","it_flyer":"បោះពុម្ពខិត្តប័ណ្ណ","it_flyer_ex":"ខិត្តប័ណ្ណ / ផ្ទាំងផ្សាយ / កាតឈ្មោះ","it_phone":"ថ្លៃទូរស័ព្ទ","it_phone_ex":"កាតទូរស័ព្ទ / អ៊ីនធឺណិត","it_util":"ភ្លើងហាង / ទឹកហាង","it_util_ex":"ថ្លៃភ្លើង / ថ្លៃទឹក","it_other":"ផ្សេងៗ","it_other_ex":"មិនមានខាងលើ (សូមសរសេរ)","memo_required":"សូមសរសេរថាទិញអ្វី","exp_amount_req":"សូមបញ្ចូលចំនួនលុយ","exp_no_receipt_q":"មិនទាន់មានរូបថតបង្កាន់ដៃទេ។ រក្សាទុកដោយគ្មានរូបថតឬទេ?","exp_saved":"បានរក្សាទុកការចំណាយ។ នឹងផ្ញើពេលមានអ៊ីនធឺណិត","pay_qr":"ទទួលលុយតាម ABA QR","pay_shopref":"ភ្ញៀវដែលហាងបានណែនាំមក","amt_split":"តម្លៃសេវា {list}$ → យើងទទួល {amt}$ (ហាងទទួលបាន {rate}%)","shop_need2":"សូមជ្រើសរើសហាងសិន (ទឹកប្រាក់នឹងបំពេញឱ្យដោយស្វ័យប្រវត្តិ)","pay_hint":"ទទួលលុយតាម QR តែប៉ុណ្ណោះ (មិនទទួលសាច់ប្រាក់ទេ)","tab_work":"ការងារ","tab_att":"ចុះវត្តមាន","osj_title":"ការសម្អាតពេលព្រឹក","att_flow":"① វេនសម្អាត ② ចូលធ្វើការមុនម៉ោង 9:00","osj_mine":"វេនសម្អាតរបស់អ្នកថ្ងៃនេះ","osj_rest":"ថ្ងៃនេះឈប់សម្រាក មិនមានការសម្អាតទេ","osj_none":"ថ្ងៃនេះអ្នកមិនមានវេនសម្អាតទេ","osj_by":"ត្រូវធ្វើឱ្យរួចត្រឹមថ្ងៃ {d}","osj_other":"មើលកន្លែងផ្សេងទៀត","osj_load_ng":"ផ្ទុកតារាងវេនសម្អាតមិនបាន។ សូមបើកម្តងទៀត នៅកន្លែងមានអ៊ីនធឺណិត","sj_start":"🏪 ចាប់ផ្ដើមការងាររបស់ហាងដៃគូ","sj_start_s":"ពេលហាងហៅ ចាប់ផ្ដើមនៅទីនេះ។ ទៅអេក្រង់ជ្រើសហាង","sj_fav":"ហាងដែលទៅញឹកញាប់","sj_bk_none":"📅 ការកក់ថ្ងៃនេះ៖ គ្មាន","sj_pick":"ជ្រើសហាង","sj_search":"🔍 ស្វែងរកតាមឈ្មោះហាង (វាយ 2-3 អក្សរក៏បាន)","sj_fav_order":"តាមលំដាប់ហាងដែលទៅញឹកញាប់","sj_all":"ហាងទាំងអស់ (តាមលំដាប់ ABC)","sj_new":"+ ហាងថ្មី (មិនទាន់មានក្នុងបញ្ជី)<small>បញ្ចូលឈ្មោះ ហើយចាប់ផ្ដើមភ្លាមបាន។ រូបថត និងការស្នើសុំទូទាត់ប្រាក់ ទៅដល់ខាងជប៉ុន ហើយពេលមានក្រុមរួច ហាងនឹងបង្ហាញក្នុងបញ្ជី</small>","sj_mode":"ការងាររបស់ហាងដៃគូ","sj_who_shop":"រថយន្តរបស់ហាង","sj_who_ref":"ភ្ញៀវដែលហាងបានណែនាំមក","sj_plate":"ស្លាកលេខ / លេខតួ (គ្មានក៏បាន)","sj_shoot":"📷 ថត","sj_svc":"សេវា","sj_pay_shop":"ទឹកប្រាក់ដែលហាងបង់","sj_pay_ref":"តម្លៃរបស់ភ្ញៀវដែលហាងបានណែនាំមក","sj_later_ok":"កែពេលក្រោយបាន","sj_diff":"ធៀបនឹងតម្លៃប្រហែល {s}{v}$","sj_diff_eq":"ស្មើតម្លៃប្រហែល","sj_rp":"រថយន្តធ្លាប់បាញ់ថ្នាំឡើងវិញ?","sj_rp_s":"តែពេលខាត់ប៉ុណ្ណោះ","sj_yes":"ធ្លាប់","sj_no":"មិនធ្លាប់","sj_unk":"មិនដឹង","sj_rp_note":"⚠ មុនធ្វើការ សូមប្រាប់ហាងថា «ថ្នាំលាបអាចរបក»។ ខាត់ស្រាលៗ","sj_next_photos":"▶ ទៅរូបថតមុនធ្វើសេវា","sj_dmg":"🩹 ស្នាមកោស / ស្នាមជ្រុញ / កន្លែងគួរកត់សម្គាល់","sj_dmg_note":"បើគ្មានស្នាម សូមចុច «គ្មានស្នាម» (ត្រូវចុចមួយណាមួយ ទើបទៅមុខបាន)","sj_go":"▶ ចាប់ផ្ដើម<small>រូបថត និង «ស្នាមដែលមានតាំងពីមុនធ្វើសេវា» ផ្ញើទៅហាង</small>","sj_edit":"💲 កែតម្លៃ (ឥឡូវ ","sj_edit_note":"បើនិយាយជាមួយហាងហើយតម្លៃប្ដូរ អាចកែពីទីនេះភ្លាម","sj_preview":"អ្វីដែលនឹងផ្ញើទៅក្រុមរបស់ហាង","sj_tg_end":"✅ ការងារបញ្ចប់ហើយ (តាមការស្នើសុំ របស់ហាងអ្នក)","sj_tg_after":"📷 រូបថតក្រោយធ្វើសេវា ↓","sj_tg_req":"🧾 ការស្នើសុំទូទាត់ប្រាក់","sj_tg_due":"💰 ទឹកប្រាក់ត្រូវបង់:","sj_tg_scan":"📱 សូមស្កេន QR ខាងលើ ដើម្បីបង់ប្រាក់ឱ្យ Samurai Motors។","sj_amt_s":"កែនៅទីនេះក៏បាន","sj_free_q":"🎁 ប្ដូរជាការសាកល្បងឥតគិតថ្លៃ","sj_free_btn":"ប្ដូរ","sj_send":"📨 ផ្ញើទៅហាង<small>រូបថតក្រោយធ្វើសេវា + ការស្នើសុំទូទាត់ប្រាក់ (QR)</small>","sj_sent_t":"បានផ្ញើហើយ","sj_home":"ត្រឡប់ទៅផ្ទាំងការងារ","sj_gps":"📡 កត់ត្រាទីតាំង (GPS) ជាមួយផងដែរ","sj_fix":"✎ កែ","sj_sent":"បានផ្ញើទៅ {shop} ហើយ","sj_again":"+ រថយន្ត 1 គ្រឿងទៀត នៅហាងដដែល<small>ចាប់ផ្ដើមដោយមាន {shop} រួចហើយ</small>","sj_guide_shop":"តម្លៃប្រហែល {v}$ (តម្លៃសម្រាប់ហាង)","sj_guide_ref":"តម្លៃប្រហែល {v}$","sj_new_name":"ឈ្មោះហាងថ្មី","sj_none":"រកមិនឃើញទេ។ សូមចុច «ហាងថ្មី» ហើយបញ្ចូលឈ្មោះហាង","sj_price_need":"សូមបញ្ចូលទឹកប្រាក់ដែលបានព្រមព្រៀងជាមួយហាង","sj_no_guide":"គ្មានតម្លៃប្រហែល (សូមបញ្ចូលទឹកប្រាក់ដែលបានព្រមព្រៀងជាមួយហាង)","sj_off_q":"{v}$ ត្រឹមត្រូវឬទេ? (តម្លៃប្រហែល {g}$)","sj_off_yes":"ត្រឹមត្រូវ ផ្ញើ","sj_dmg_need_photo":"សូមថតរូបស្នាម (ម្ដងមួយកន្លែង)","sj_off_q0":"{v}$ ត្រឹមត្រូវឬទេ?","job_cancel":"🗑 បោះបង់ការងារនេះ (ធ្វើតេស្តកម្មវិធី ឬចុចខុស)","job_cancel_q":"បោះបង់ការងារនេះឬទេ?\nនឹងមិនមានការកត់ត្រាតម្លៃសេវា និងការស្នើសុំទូទាត់ប្រាក់ (QR) ទេ។\nបើអ្នកបានធ្វើការងារលើរថយន្តពិតប្រាកដ (រួមទាំងការងារ «ឥតគិតថ្លៃ (សាកល្បង)») សូមកុំបោះបង់ សូមបន្តធ្វើរហូតដល់ចប់។","job_cancelled":"បានបោះបង់ការងារនេះហើយ","job_cancel_ng":"បានផ្ញើកំណត់ត្រាបញ្ចប់នៃការងារនេះរួចហើយ ដូច្នេះមិនអាចបោះបង់បានទេ។ សូមទាក់ទងអ្នកគ្រប់គ្រង","pause_btn":"ផ្អាកមួយភ្លែត","pause_btn_s":"ឈប់រាប់រយៈពេលធ្វើការ","resume_btn":"បន្តការងារ","paused_now":"កំពុងផ្អាក (ឈប់រាប់រយៈពេលធ្វើការ)","paused_total":"រយៈពេលផ្អាក","reg_title":"អតិថិជនចាស់ (ចុចដើម្បីបញ្ចូល)","reg_hit":"តើជារថយន្តនេះឬទេ? (ចុចដើម្បីបញ្ចូល)","reg_last":"លើកមុន {d}","reg_on":"រូបថតនឹងផ្ញើទៅ Telegram របស់ {name} ដោយស្វ័យប្រវត្តិ","reg_on_noname":"រូបថតនឹងផ្ញើទៅ Telegram របស់អតិថិជននេះដោយស្វ័យប្រវត្តិ","reg_clear":"មិនមែនអ្នកនេះ","qr_card":"ការផ្ញើរូបថតជូនអតិថិជន","qr_btn":"បង្ហាញ QR","qr_btn_s":"ឱ្យអតិថិជនស្កេនដោយទូរស័ព្ទខ្លួនឯង","qr_again":"បង្ហាញ QR ម្តងទៀត","qr_staff":"នៅពេលអតិថិជនស្កេន រូបថតមុនលាង / ក្រោយលាង នឹងផ្ញើទៅ Telegram របស់អតិថិជន។ ចាប់ពីលើកក្រោយ គ្រាន់តែវាយស្លាកលេខ រូបថតក៏ត្រូវផ្ញើទៅដែរ","qr_offline":"មិនអាចបង្ហាញ QR បានទេនៅពេលនេះ (គ្មានអ៊ីនធឺណិត)។ សូមព្យាយាមម្តងទៀតនៅកន្លែងមានអ៊ីនធឺណិត","qr_close":"បិទ","tab_stock":"ស្តុក","stock_title":"រាប់ស្តុក","stock_friday":"រាប់រៀងរាល់ថ្ងៃសុក្រ","stock_low":"ជិតអស់","stock_ok":"គ្រប់គ្រាន់","stock_notyet":"មិនទាន់រាប់","stock_last":"លើកមុន","stock_counted":"បានរាប់","stock_send":"ផ្ញើការរាប់ស្តុក","stock_hint2":"រាប់ ហើយបញ្ចូលចំនួនដែលមានឥឡូវ (អាចកែដោយចុច − ឬ + ក៏បាន)","stock_missing":"នៅមានទំនិញ {n} មុខ មិនទាន់រាប់។ ផ្ញើដូចនេះឬទេ?","stock_load_failed":"ផ្ទុកបញ្ជីស្តុកមិនបាន។ សូមបើកម្តងទៀត នៅកន្លែងមានអ៊ីនធឺណិត","stock_done_week":"សប្តាហ៍នេះបានរាប់ហើយ ({d})។ ផ្ញើម្តងទៀតក៏បាន","stock_saved":"បានរក្សាទុក។ ពេលមានអ៊ីនធឺណិតវិញ នឹងផ្ញើដោយស្វ័យប្រវត្តិ","unit_sheet":"សន្លឹក","unit_bottle":"ដប","unit_roll":"ខ្សែ","unit_set":"គ្រឿង","unit_piece":"ដុំ"};
 /*KM-END*/
 var LANG = 'km';
 try { LANG = localStorage.getItem('sm_field_lang') || 'km'; } catch (e) {}
@@ -610,7 +644,8 @@ function canPunch() { return !!ME.chatId && ME.state !== 'need_link' && ME.state
 //   iframe は一度だけ作り、タブを切り替えても入力中の画面を保つ
 function scoutAvailable() { return ME.via === 'link' && !!ME.chatId && !!ME.key && ME.state !== 'not_staff' && ME.state !== 'link_bad'; }
 function ensureScoutFrame() {
-  var wrap = $('scoutWrap'), old = wrap.firstChild;
+  var wrap = $('scoutWrap'), old = wrap.querySelector('iframe');
+  $('scoutBack').textContent = '‹ ' + t({ today: 'tab_work', att: 'tab_att', expense: 'tab_expense', stock: 'tab_stock' }[S.tab] || 'tab_work');
   if (old) {
     // 最初に圏外で開いて読み込めなかった時は、タブを開き直したら読み直す（中身が SCOUT でなければ再読み込み）
     var ok = false; try { ok = !!(old.contentDocument && old.contentDocument.getElementById('viewHome')); } catch (e) {}
@@ -629,25 +664,59 @@ function ensureScoutFrame() {
 //   別のアイコンを入れなくてよくなる。誰の写真かは、この端末に残っている専用リンク（sm_field_me）でおそうじ側が確かめてもらう
 //   カードの数字は、おそうじ側が端末に書く「今日の できた数」（sm-clean-now）を読むだけ
 function osjToday() { var n = new Date(); return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'); }
+// 今日の当番（2026-12-09）: 経費・勤務関連シート「おそうじ当番」から受け口が組む（OsoujiDuty.gs）。端末にも残して、圏外でも前の分を出す
+//   おそうじの画面（同じ置き場）も同じ控え（sm-clean-duty）を読む。終わった所は、受け口の記録と、おそうじ側が端末に書く印の両方で見る
+function loadDuty() {
+  if (!canPunch()) return Promise.resolve();
+  var data = { chatId: ME.chatId }; if (ME.via === 'link') data.k = ME.key;
+  return postOps('osouji_duty', data).then(function (r) {
+    if (!r || !r.ok || !Array.isArray(r.places)) { if (!S.duty) S.dutyNg = true; return; }
+    S.duty = r; S.dutyNg = false;
+    try { localStorage.setItem('sm-clean-duty', JSON.stringify(r)); } catch (e) {}
+  }).catch(function () { if (!S.duty) S.dutyNg = true; });
+}
+function dutyToday() {
+  var d = S.duty;
+  if (!d) { try { d = JSON.parse(localStorage.getItem('sm-clean-duty') || 'null'); } catch (e) { d = null; } }
+  return d && d.date === ppDate(0) && Array.isArray(d.places) ? d : null;
+}
+function osjDoneSet(d) {
+  var set = {}; (d.done || []).forEach(function (n) { set[n] = true; });
+  try { var m = JSON.parse(localStorage.getItem('sm-clean-now') || 'null'); if (m && m.d === osjToday() && Array.isArray(m.done)) m.done.forEach(function (n) { set[n] = true; }); } catch (e) {}
+  return set;
+}
+function osjPlaceName(p) { return (LANG === 'km' ? p.nameKm : '') || p.name || p.no; }
+function osjMd(s) { var p = String(s || '').split('-'); return p.length === 3 ? (LANG === 'ja' ? (+p[1]) + '/' + (+p[2]) : (+p[2]) + '/' + (+p[1])) : ''; }
 function osjCardHtml() {
-  var m = null; try { m = JSON.parse(localStorage.getItem('sm-clean-now') || 'null'); } catch (e) {}
-  var has = m && m.d === osjToday() && m.total > 0;
-  var num = has ? '<span class="osj-n num' + (m.n >= m.total ? ' done' : '') + '">' + (m.n >= m.total ? '✓ ' : '') + (+m.n || 0) + '/' + (+m.total) + '</span>' : '<span class="osj-n">›</span>';
-  return '<button type="button" class="card osj-card" id="osjOpen"><span class="osj-ico">🧹</span><span class="osj-t">' + esc(t('osj_title')) + '</span>' + num + '</button>';
+  var d = dutyToday(), head = '<div class="band">🧹 ' + esc(t('osj_title')), more = '<button type="button" class="more" data-osj="">' + esc(t('osj_other')) + ' ›</button>';
+  if (!d) return '<div class="card duty">' + head + '</div><div class="body">' + (S.dutyNg ? '<div class="note">📵 ' + esc(t('osj_load_ng')) + '</div>' : '<div class="note">⏳ ' + esc(t('loading')) + '</div>') + more + '</div></div>';
+  if (d.rest) return '<div class="card duty">' + head + '</div><div class="body"><div class="note" style="font-size:16px;font-weight:700">😌 ' + esc(t('osj_rest')) + '</div></div></div>';
+  var by = {}; d.places.forEach(function (p) { by[p.no] = p; });
+  var done = osjDoneSet(d), mine = (d.mine || []).filter(function (n) { return by[n]; }), got = mine.filter(function (n) { return done[n]; }).length;
+  var row = function (n) {
+    var p = by[n], fin = !!done[n];
+    return '<button type="button" class="opt' + (fin ? ' fin' : '') + '" data-osj="' + esc(n) + '"><span class="no">' + esc(p.no) + '</span><span>' + esc(osjPlaceName(p)) + '</span><span class="tick">' + (fin ? '✓' : '›') + '</span></button>';
+  };
+  var h = '<div class="card duty">' + head + (mine.length ? '<span class="r num">' + got + '/' + mine.length + '</span>' : '') + '</div><div class="body">' +
+    '<div class="note" style="font-weight:700;color:var(--text)">' + esc(t(mine.length ? 'osj_mine' : 'osj_none')) + '</div>' + mine.map(row).join('');
+  var pre = d.pre && Array.isArray(d.pre.nos) ? d.pre.nos.filter(function (n) { return by[n] && !done[n]; }) : [];
+  if (pre.length) h += '<div class="note" style="font-weight:700;color:var(--amber)">📅 ' + esc(t('osj_by', { d: osjMd(d.pre.by) })) + '</div>' + pre.map(row).join('');
+  return h + more + '</div></div>';
 }
 function ensureOsjFrame() {
-  var wrap = $('osjWrap'), old = wrap.querySelector('iframe');
+  var wrap = $('osjWrap'), old = wrap.querySelector('iframe'), go = S.osjGo || '';
   $('osjBack').textContent = '‹ ' + t('tab_att');
   if (old) {
     // ことばを変えた・圏外で読み込めなかった時は開き直す（中身がおそうじでなければ再読み込み）
-    var ok = false; try { ok = !!(old.contentDocument && old.contentDocument.getElementById('floors')); } catch (e) {}
-    if (ok && old.getAttribute('data-lang') === LANG) return;
+    var ok = false; try { ok = !!(old.contentDocument && old.contentDocument.getElementById('osjRoot') && old.contentWindow.osjGo); } catch (e) {}
+    if (ok && old.getAttribute('data-lang') === LANG) { if (S.osjGo !== null) { try { old.contentWindow.osjGo(go); } catch (e) {} S.osjGo = null; } return; }
     wrap.removeChild(old);
   }
   var f = document.createElement('iframe');
   f.title = 'おそうじ';
   f.setAttribute('data-lang', LANG);
-  f.src = '../../samurai-osouji/?embed=1&lang=' + encodeURIComponent(LANG);
+  f.src = OSJ_URL + '?embed=1&lang=' + encodeURIComponent(LANG) + (go ? '&go=' + encodeURIComponent(go) : '');
+  S.osjGo = null;
   wrap.appendChild(f);
 }
 
@@ -755,7 +824,7 @@ function loadData(manual) {
     if (!r || r.status !== 'ok') throw new Error((r && r.message) || 'load failed');
     applyToday(r); S.load = 'ok'; Outbox.kvSet('today', { at: Date.now(), res: r });
   }).catch(function () { S.load = S.items.length ? 'cached' : 'failed'; });
-  var p3 = loadMe().then(loadAttendance);
+  var p3 = loadMe().then(function () { return Promise.all([loadAttendance(), loadDuty()]); });
   // 提携店の一覧（「どの提携店？」の選択肢・2026-10-22）
   var p4 = fetchJSON(GAS_URL + '?action=field_partner_shops').then(function (r) {
     if (r && r.status === 'ok' && Array.isArray(r.shops)) { S.shops = r.shops; Outbox.kvSet('shops', r.shops); }
@@ -1056,11 +1125,14 @@ var EXP_ITEMS = [
 function expItemOf(k) { return EXP_ITEMS.filter(function (i) { return i.k === k; })[0] || EXP_ITEMS[EXP_ITEMS.length - 1]; }
 var CUR_SYM = { USD: '$', KHR: '៛' };
 var EXP_ASK_USD = 100, EXP_ASK_KHR = 500;   // これ以上のドル・これ未満のリエルは「合っていますか？」を1回出す
+// 経費を入力できる人か（2026-12-09 Daisuke「現時点ではロン君だけがお金を触る」）。受け口が何も言わない古い版では今までどおり
+function canExpense() { return !(ME.staff && ME.staff.expense === false); }
 function renderExpense() {
   var html = stripsHtml();
   if (!canPunch()) { $('main').innerHTML = html + punchHtml(); bindStrips(); return; }
-  var e = S.exp, it = expItemOf(e.item);
-  html += '<div class="card"><div class="band">🧾 ' + t('tab_expense') + '</div><div class="body">' +
+  var e = S.exp, it = expItemOf(e.item), can = canExpense();
+  if (!can) html += '<div class="card"><div class="band">🧾 ' + t('tab_expense') + '</div><div class="body"><div class="item-ex">🔒 ' + t('exp_view_only') + '</div></div></div>';
+  if (can) html += '<div class="card"><div class="band">🧾 ' + t('tab_expense') + '</div><div class="body">' +
     '<div class="receipt ' + (e.img ? 'has' : '') + '">' + (e.img ? '<img src="' + e.img + '" alt="">' : '<span class="ic">🧾</span><span>' + t('exp_receipt') + '</span>') +
       '<input type="file" accept="image/*" capture="environment" id="rcpt"></div>' +
     '<div class="big-amt"><input type="number" inputmode="decimal" step="any" min="0" id="expAmt" placeholder="0" value="' + esc(e.amt) + '"><span>' + CUR_SYM[e.cur] + '</span></div>' +
@@ -1083,6 +1155,7 @@ function renderExpense() {
   }
   $('main').innerHTML = html;
   bindStrips();
+  if (!can) return;
   $('rcpt').onchange = function () { var f = this.files[0]; if (!f) return; S.exp.amt = $('expAmt').value; readShrunk(f, function (u) { S.exp.img = u; renderExpense(); }); };
   $('expAmt').oninput = function () { S.exp.amt = this.value; };
   document.querySelectorAll('[data-cur]').forEach(function (b) { b.onclick = function () { S.exp.amt = $('expAmt').value; S.exp.cur = b.getAttribute('data-cur'); renderExpense(); }; });
@@ -1111,6 +1184,115 @@ function saveExpense() {
     S.exp = { item: e.item, cur: e.cur, memo: '', img: null, amt: '' };
     toast('📥 ' + t('exp_saved'), 'ok'); renderExpense(); window.scrollTo(0, 0);
   }).catch(function () { $('expSave').disabled = false; idbFail(); });
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  在庫タブ（毎週金曜の棚卸し・2026-12-08 Daisuke「ペーパー、スポンジの在庫棚卸しを1週間に一回」）
+//  品目は在庫管理GSS「在庫マスター」が正本（inventory_list）。数は枚数で正確に（数字・−／＋）。
+//  「送る」は送信待ち箱へ（圏外でも保存 → 電波が戻ると送る。サーバーは client_id で1回だけ登録）
+// ═══════════════════════════════════════════════════════════════
+var INV_UNIT = { '枚': 'unit_sheet', '本': 'unit_bottle', '巻': 'unit_roll', '台': 'unit_set', '個': 'unit_piece' };
+function invUnit(u) { return INV_UNIT[u] ? t(INV_UNIT[u]) : (u || ''); }
+function invName(it) { return LANG === 'km' ? (it.nameKm || it.nameJa) : (it.nameJa || it.nameKm); }
+function invLoad() {
+  if (!S.inv) S.inv = { items: null, counts: {}, err: false, loading: false, lastAt: '' };
+  var v = S.inv;
+  if (v.loading) return;
+  v.loading = true;
+  Promise.all([Outbox.kvGet('inv_items'), Outbox.kvGet('inv_draft')]).then(function (r) {
+    if (!v.items && r[0] && Array.isArray(r[0].items)) { v.items = r[0].items; v.lastAt = r[0].lastAt || ''; }
+    if (r[1] && typeof r[1] === 'object') v.counts = r[1];
+    if (S.tab === 'stock') renderStock();
+    var data = { chatId: ME.chatId }; if (ME.via === 'link') data.k = ME.key;
+    return postOps('inventory_list', data).then(function (res) {
+      if (!res || !res.ok || !Array.isArray(res.items)) throw new Error((res && res.error) || 'error');
+      v.items = res.items; v.lastAt = res.lastAt || ''; v.err = false;
+      Outbox.kvSet('inv_items', { items: res.items, lastAt: v.lastAt });
+    });
+  }).catch(function () { v.err = true; }).then(function () { v.loading = false; v.loaded = true; if (S.tab === 'stock' && S.view === 'home') renderStock(); });
+}
+function renderStock() {
+  var html = stripsHtml();
+  if (!canPunch()) { $('main').innerHTML = html + punchHtml(); bindStrips(); return; }
+  if (!S.inv || (!S.inv.loaded && !S.inv.loading)) invLoad();
+  var v = S.inv, items = v.items || [];
+  if (v.err) html += '<div class="strip warn"><div class="grow">📵 ' + t('stock_load_failed') + '</div><button type="button" id="invReload">' + t('refresh') + '</button></div>';
+  var done = v.lastAt && v.lastAt.substring(0, 10) >= ppDate(-6);
+  html += '<div class="card"><div class="band">📦 ' + t('stock_title') + '</div><div class="body">' +
+    '<div class="item-ex">📅 ' + t('stock_friday') + '<br>✏️ ' + t('stock_hint2') + '</div>' +
+    (done ? '<div class="item-ex">✅ ' + esc(t('stock_done_week', { d: v.lastAt.substring(5, 10).replace('-', '/') })) + '</div>' : '');
+  if (!items.length) html += '<div class="item-ex">' + (v.loading ? t('loading') : '') + '</div>';
+  items.forEach(function (it) {
+    var c = v.counts[it.id], set = c !== undefined && c !== '';
+    var low = set && it.low !== null && Number(c) <= it.low;
+    var pill = set ? (low ? '<span class="inv-pill low">' + t('stock_low') + '</span>' : '<span class="inv-pill ok">' + t('stock_ok') + '</span>')
+                   : '<span class="inv-pill no">' + t('stock_notyet') + '</span>';
+    html += '<div class="inv-row' + (low ? ' low' : '') + '"><div class="inv-ph">' + (it.photo ? '<img src="' + esc(it.photo) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '📦') + '</div>' +
+      '<div><div class="inv-nm">' + esc(invName(it)) + '</div>' +
+      '<div class="inv-sub">' + pill + (it.last !== null && it.last !== undefined ? '<span>' + t('stock_last') + ' <b class="num">' + esc(it.last) + '</b> ' + esc(invUnit(it.unit)) + '</span>' : '') + '</div>' +
+      '<div class="inv-ctl"><button type="button" data-invm="' + esc(it.id) + '" aria-label="−">−</button>' +
+      '<input type="number" inputmode="numeric" pattern="[0-9]*" min="0" max="9999" step="1" class="num' + (set ? ' set' : '') + '" data-inv="' + esc(it.id) + '" value="' + (set ? esc(c) : '') + '" placeholder="–">' +
+      '<button type="button" data-invp="' + esc(it.id) + '" aria-label="+">+</button><span class="u">' + esc(invUnit(it.unit)) + '</span></div></div></div>';
+  });
+  html += (items.length ? '<button type="button" class="btn" id="invSend" style="margin-top:14px">📤 ' + t('stock_send') + '</button>' : '') + '</div></div>';
+  // 一覧に無い物を会社に知らせる欄（2026-12-09 Daisuke「これが在庫にありません、とか送れるように」）→ 受け口 inventory_request
+  html += '<div class="card"><div class="band">✉️ ' + t('stock_req_title') + '</div><div class="body"><div class="item-ex">' + t('stock_req_hint') + '</div>' +
+    '<textarea class="memo-in" id="invReq" rows="2" maxlength="500" style="width:100%;min-height:72px" placeholder="' + esc(t('stock_req_ph')) + '">' + esc(S.invReq || '') + '</textarea>' +
+    '<button type="button" class="btn ghost" id="invReqSend"' + (S.invReqBusy ? ' disabled' : '') + '>📨 ' + t('stock_req_send') + '</button></div></div>';
+  $('main').innerHTML = html;
+  bindStrips();
+  $('invReq').oninput = function () { S.invReq = this.value; };
+  $('invReqSend').onclick = sendStockRequest;
+  var rl = $('invReload'); if (rl) rl.onclick = function () { v.loaded = false; v.err = false; invLoad(); renderStock(); };
+  function setCount(id, n, rerender) {
+    if (n === '' || n === null) delete v.counts[id];
+    else v.counts[id] = Math.max(0, Math.min(9999, Math.floor(Number(n) || 0)));
+    Outbox.kvSet('inv_draft', v.counts);
+    if (rerender) { var y = window.scrollY; renderStock(); window.scrollTo(0, y); }
+  }
+  document.querySelectorAll('[data-inv]').forEach(function (inp) {
+    inp.oninput = function () { setCount(inp.getAttribute('data-inv'), inp.value === '' ? '' : inp.value, false); };
+    inp.onchange = function () { setCount(inp.getAttribute('data-inv'), inp.value === '' ? '' : inp.value, true); };
+  });
+  document.querySelectorAll('[data-invm],[data-invp]').forEach(function (b) {
+    b.onclick = function () {
+      var id = b.getAttribute('data-invm') || b.getAttribute('data-invp'), it = items.filter(function (x) { return x.id === id; })[0];
+      // まだ数えていない品目は、最初の1回は前回の数（無ければ 0）を入れるだけ（押し間違いで「前回＋1」が記録されないように）
+      if (v.counts[id] === undefined) { setCount(id, it && it.last !== null && it.last !== undefined ? Number(it.last) : 0, true); return; }
+      var cur = Number(v.counts[id]);
+      setCount(id, b.hasAttribute('data-invp') ? cur + 1 : Math.max(0, cur - 1), true);
+    };
+  });
+  var sb = $('invSend'); if (sb) sb.onclick = saveStock;
+}
+function sendStockRequest() {
+  if (S.invReqBusy) return;
+  var text = String($('invReq').value || '').trim().substring(0, 500);
+  if (!text) { toast('✏️ ' + t('stock_req_need'), 'warn'); $('invReq').focus(); return; }
+  var data = { client_id: Outbox.uuid(), chatId: ME.chatId, text: text, at: new Date().toISOString() };
+  if (ME.via === 'link') data.k = ME.key; else data._tgInitData = TG.initData;
+  S.invReqBusy = true; $('invReqSend').disabled = true;
+  Outbox.enqueue('inventory_request', data, { url: OPS_URL }).then(function () {
+    S.invReqBusy = false; S.invReq = ''; toast('📨 ' + t('stock_req_sent'), 'ok'); if (S.tab === 'stock') renderStock();
+  }).catch(function () { S.invReqBusy = false; var b = $('invReqSend'); if (b) b.disabled = false; idbFail(); });
+}
+function saveStock() {
+  var v = S.inv, items = v.items || [];
+  var counts = items.filter(function (it) { return v.counts[it.id] !== undefined; }).map(function (it) { return { id: it.id, count: Number(v.counts[it.id]) }; });
+  if (!counts.length) { toast('✏️ ' + t('stock_hint2'), 'warn'); return; }
+  var missing = items.length - counts.length;
+  if (missing > 0 && !window.confirm(t('stock_missing', { n: missing }))) return;
+  var cid = Outbox.uuid();
+  var data = { client_id: cid, chatId: ME.chatId, counts: counts, at: new Date().toISOString() };
+  if (ME.via === 'link') data.k = ME.key; else data._tgInitData = TG.initData;
+  $('invSend').disabled = true;
+  Outbox.enqueue('inventory_submit', data, { url: OPS_URL }).then(function () {
+    var now = ppNow(), stamp = ppDate(0) + ' ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    counts.forEach(function (c) { items.forEach(function (it) { if (it.id === c.id) it.last = c.count; }); });
+    v.lastAt = stamp; v.counts = {};
+    Outbox.kvSet('inv_items', { items: items, lastAt: stamp }); Outbox.kvDel('inv_draft');
+    toast('📥 ' + t('stock_saved'), 'ok'); renderStock(); window.scrollTo(0, 0);
+  }).catch(function () { $('invSend').disabled = false; idbFail(); });
 }
 
 // ── 管理者: スタッフ専用リンクの発行（日本語のみ・Telegram から開いたときだけ） ──
@@ -1223,10 +1405,13 @@ function renderHead() {
     var who = ME.staff ? (LANG === 'ja' ? (ME.staff.nameJp || ME.staff.nameEn) : (ME.staff.nameEn || ME.staff.nameJp)) : (TG_USER ? (TG_USER.first_name || '') : '');
     h.innerHTML = '<img src="../logo.png" alt="" id="hLogo"><div class="sp"><div class="brand">SAMURAI MOTORS' + (TEST ? ' · 🧪 TEST' : '') + '</div><div class="ttl">' + (who ? '👤 ' + esc(who) : t('tab_today')) + '</div></div>' + q +
       // 更新は右上（2026-11-05 Daisuke「更新ボタンとか普通は上だよね」）。作業タブだけ
+      // 営業（SCOUT）は右上の小さいボタン（2026-12-09 Daisuke「使う回数は他より少ないので、目立たせすぎない」）。出す条件は今までどおり
+      (scoutAvailable() ? '<button type="button" class="iconbtn hscout" id="hScout" aria-label="' + esc(t('tab_scout')) + '" title="' + esc(t('tab_scout')) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l1.5-5h15L21 9"/><path d="M4 9v11h16V9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M10 20v-5h4v5"/></svg></button>' : '') +
       (S.tab === 'today' ? '<button type="button" class="iconbtn' + (S.reloading ? ' spin' : '') + '" id="hReload" aria-label="' + esc(t('refresh')) + '" title="' + esc(t('refresh')) + '"><span>🔄</span></button>' : '') +
       // 言語は2つ並び（2026-11-20: 1つのボタンだと、押すと読めない言語になり戻し方が分からない。おそうじアプリと同じ形）
       '<div class="langseg" id="hLang"><button type="button" data-setlang="km" class="' + (LANG === 'km' ? 'on' : '') + '">ខ្មែរ</button><button type="button" class="latin ' + (LANG === 'ja' ? 'on' : '') + '" data-setlang="ja">日本語</button></div>';
     var hr = $('hReload'); if (hr) hr.onclick = manualReload;
+    var hs = $('hScout'); if (hs) hs.onclick = function () { S.scout = true; render(); };
     Array.prototype.forEach.call($('hLang').querySelectorAll('[data-setlang]'), function (b) {
       b.onclick = function () { var l = b.getAttribute('data-setlang'); if (l === LANG) return; LANG = l; try { localStorage.setItem('sm_field_lang', LANG); } catch (e) {} document.body.setAttribute('data-lang', LANG); render(); };
     });
@@ -1394,12 +1579,13 @@ function renderHome() {
 
 // 出退勤タブ（2026-10-27 作業タブから分けた）
 function renderAtt() {
-  var html = stripsHtml() + punchHtml();
+  // 朝の順番（2026-12-09）: 当番の掃除 → 着替える → 9:00 までに出勤
+  var html = stripsHtml() + (canPunch() ? '<div class="flowline">' + esc(t('att_flow')) + '</div>' : '') + punchHtml();
   if (canPunch()) html += '<div class="note">' + t('sj_gps') + '</div>' + osjCardHtml();
   $('main').innerHTML = html;
   bindStrips();
   var pb = $('punch'); if (pb && !pb.disabled) pb.onclick = function () { doPunch(S.att.clockIn ? 'out' : 'in'); };
-  var ob = $('osjOpen'); if (ob) ob.onclick = function () { S.osj = true; render(); };
+  document.querySelectorAll('[data-osj]').forEach(function (b) { b.onclick = function () { S.osjGo = b.getAttribute('data-osj') || ''; S.osj = true; render(); }; });
 }
 
 function diagHtml() {
@@ -2251,14 +2437,13 @@ function render() {
   var inFlow = S.view === 'job' || S.view === 'new' || S.view === 'shoppick' || S.view === 'shopnew' || S.view === 'shopjob';
   $('bar').hidden = !inFlow; $('main').className = inFlow ? 'flow' : 'tabbed';
   $('tabs').hidden = inFlow;
-  $('tabTodayL').textContent = t('tab_work'); $('tabAttL').textContent = t('tab_att'); $('tabExpL').textContent = t('tab_expense'); $('tabScoutL').textContent = t('tab_scout');
-  var scoutOk = scoutAvailable();
-  $('tabScout').hidden = !scoutOk; $('tabs').className = scoutOk ? 'tabs four' : 'tabs three';
-  if (S.tab === 'scout' && !scoutOk) S.tab = 'today';
+  $('tabTodayL').textContent = t('tab_work'); $('tabAttL').textContent = t('tab_att'); $('tabExpL').textContent = t('tab_expense'); $('tabStockL').textContent = t('tab_stock');
+  $('tabs').className = 'tabs four';   // 作業・出退勤・経費・在庫（2026-12-09）。営業は右上のボタンから
+  if (S.scout && (inFlow || !scoutAvailable())) S.scout = false;
   document.querySelectorAll('.tab').forEach(function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-tab') === S.tab)); });
-  var inScout = !inFlow && S.tab === 'scout';
+  var inScout = !!S.scout;
   $('scoutWrap').hidden = !inScout; $('head').hidden = inScout; $('main').hidden = inScout;
-  var inOsj = !inFlow && S.tab === 'att' && !!S.osj && canPunch();
+  var inOsj = !inFlow && !inScout && S.tab === 'att' && !!S.osj && canPunch();
   if (!inOsj) S.osj = false;
   $('osjWrap').hidden = !inOsj; if (inOsj) $('head').hidden = true;
   if (inOsj) ensureOsjFrame();
@@ -2269,7 +2454,7 @@ function render() {
   else if (S.view === 'shoppick') renderShopPick();
   else if (S.view === 'shopnew') renderShopNew();
   else if (S.view === 'shopjob' && S.sj) renderShopJob();
-  else { S.view = 'home'; if (S.tab === 'expense') renderExpense(); else if (S.tab === 'att') renderAtt(); else renderHome(); }
+  else { S.view = 'home'; if (S.tab === 'expense') renderExpense(); else if (S.tab === 'stock') renderStock(); else if (S.tab === 'att') renderAtt(); else renderHome(); }
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -2311,7 +2496,7 @@ function boot() {
         if (histChanged) Outbox.kvSet('exp_hist', S.expHist);
         // 入力中は描き直さない（文字入力が途切れるため）
         var typing = document.activeElement && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName);
-        if (S.view === 'home' && !typing && S.tab !== 'scout') { if (S.tab === 'expense') renderExpense(); else if (S.tab === 'att') renderAtt(); else renderHome(); }
+        if (S.view === 'home' && !typing && !S.scout) { if (S.tab === 'expense') renderExpense(); else if (S.tab === 'stock') renderStock(); else if (S.tab === 'att') renderAtt(); else renderHome(); }
         // 完了画面の「未送信 N 件」も送れたら消す（入力欄のない画面なので描き直してよい・2026-10-29）
         else if (S.view === 'job' && S.cur && S.cur.step === 'done') renderJob();
         updSendBn();
@@ -2361,8 +2546,11 @@ if ('serviceWorker' in navigator) {
   setInterval(function () { if (swReg && document.visibilityState === 'visible') swReg.update().catch(function () {}); }, 10 * 60 * 1000);
 }
 
-document.querySelectorAll('.tab').forEach(function (b) { b.onclick = function () { S.tab = b.getAttribute('data-tab'); S.view = 'home'; S.osj = false; render(); window.scrollTo(0, 0); }; });
+document.querySelectorAll('.tab').forEach(function (b) { b.onclick = function () { S.tab = b.getAttribute('data-tab'); S.view = 'home'; S.osj = false; S.scout = false; render(); window.scrollTo(0, 0); }; });
 $('osjBack').onclick = function () { S.osj = false; render(); };
+$('scoutBack').onclick = function () { S.scout = false; render(); };
+// おそうじの画面で1か所終わるたびに、当番のカードを新しくする（同じ置き場なので storage の知らせが届く）
+window.addEventListener('storage', function (e) { if (e.key === 'sm-clean-now' && S.view === 'home' && S.tab === 'att' && !S.osj) renderAtt(); });
 setInterval(function () { var c = $('clock'); if (c) c.textContent = hhmm(ppNow()); }, 15000);
 boot();
 </script>

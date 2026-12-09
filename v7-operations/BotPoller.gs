@@ -18,6 +18,7 @@
 function pollInternalBot() {
   // 日報の 20:30 JST 定時送信チェック（1分トリガー起点・時刻窓外は即 return の軽量処理）
   try { maybeSendDailyReport_(); } catch (e) { Logger.log('❌ maybeSendDailyReport_: ' + e); }
+  try { maybeSendInventoryReminder_(); } catch (e) { Logger.log('❌ maybeSendInventoryReminder_: ' + e); }   // 金曜16時の棚卸しリマインド（FieldInventory.gs・2026-12-08）
   // Run Kosal の会話記録（ドっちゃんの会話記録を原文のまま・3分おきに見て、書き終えた行をすぐ送る・FieldVoiceRelay.gs）
   try { maybeSendFieldVoiceRelay_(); } catch (e) { Logger.log('❌ maybeSendFieldVoiceRelay_: ' + e); }
   // SNS 週次レビュー（GSS「12_SNS週次」の未送信行を 毎週金曜 20:00〜20:29 JST に日報トピックへ・SnsWeeklyReport.gs）
@@ -30,6 +31,8 @@ function pollInternalBot() {
   try { maybeSendMonthlySalesReport_(); } catch (e) { Logger.log('❌ maybeSendMonthlySalesReport_: ' + e); }
   // 教育アプリの記録を返す（毎日 21:00〜21:29 JST・スイッチ TRAINING_FEEDBACK_ON が '1' のときだけ・TrainingFeedback.gs）
   try { maybeSendTrainingFeedback_(); } catch (e) { Logger.log('❌ maybeSendTrainingFeedback_: ' + e); }
+  // 学習のまとめ（毎朝 9:00〜9:29 JST・「学習」トピックへ・日本語アプリと NYUMON のきのうの分・StudyDigest.gs・2026-12-09）
+  try { maybeSendStudyDigest_(); } catch (e) { Logger.log('❌ maybeSendStudyDigest_: ' + e); }
 
   const props = PropertiesService.getScriptProperties();
   const offsetKey = STORAGE_KEYS.POLL_OFFSET_PREFIX + BOT_TYPE.INTERNAL;

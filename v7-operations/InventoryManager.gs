@@ -4,7 +4,7 @@
  * 【仕組み】
  *   - 在庫の正本 = 別スプレッドシート「📦Samurai Motors 在庫管理」
  *       在庫マスター: A ID / D 品名(日本語) / G 単位 / H 少ないライン / I 最新在庫(式) / K 最終棚卸日(式) / M 有効
- *       棚卸履歴:     A 棚卸日時 / B 担当 / C ID / D 個数（現場アプリ「在庫」タブから追記予定）
+ *       棚卸履歴:     A 棚卸日時 / B 担当 / C ID / D 個数 / E 品名 / F メモ / G client_id（現場アプリ「在庫」タブから追記・FieldInventory.gs）
  *   - 在庫GSSのIDは、この業務GSSの「設定」タブ A列「在庫管理GSS ID」の B列から読む（コードに ID を書かない）
  *   - 毎週金曜（棚卸し日）の日報（JST 20:30）に「在庫」セクションを1ブロック追加する。
  *     少ないライン以下の品目と、今週の棚卸しが未実施かどうかを出す。
@@ -114,7 +114,7 @@ function buildInventorySection_(ppToday) {
     const st = readInventoryStatus_();
     if (!st) return '';
     let text = '📦 <b>在庫（金曜の棚卸し）</b>';
-    if (!st.countedThisWeek) text += '\n⚠️ 今週の棚卸しがまだです（ロン君に確認）';
+    if (!st.countedThisWeek) text += '\n⚠️ 今週の棚卸しがまだです（Run Kosal に確認）';
     if (st.low.length) {
       text += '\n🔴 少ない品目 ' + st.low.length + '件 → 補充の手配を';
       st.low.forEach(function (x) {

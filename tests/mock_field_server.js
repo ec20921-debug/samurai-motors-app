@@ -46,6 +46,12 @@ http.createServer((req, res) => {
       if (down) { req.socket.destroy(); return; }   // 通信断のふり
       if (u.pathname === '/ops') {
         if (body.action === 'whoami') return send(res, 200, { ok: true, keyOk: true, staff: { staffId: 'STAFF-MOCK', nameJp: 'テスト', nameEn: 'Tester', role: 'admin' } });
+        // 在庫タブ（2026-12-08）: 偽の品目。送った棚卸しは /log に残す
+        if (body.action === 'inventory_list') return send(res, 200, { ok: true, lastAt: '2026-12-04 16:10', items: [
+          { id: 'INV-001', photo: '', nameJa: 'マイクロファイバークロス（グレー）', nameKm: 'កន្សែងពណ៌ប្រផេះ', unit: '枚', low: 5, last: 12, lastAt: '2026-12-04 16:10' },
+          { id: 'INV-016', photo: '', nameJa: '耐水ペーパー #1000（仮）', nameKm: 'ក្រដាសខាត់ #1000', unit: '枚', low: 10, last: 40, lastAt: '2026-12-04 16:10' },
+          { id: 'INV-020', photo: '', nameJa: '研磨スポンジ（仮）', nameKm: 'អេប៉ុងខាត់', unit: '個', low: 2, last: null, lastAt: '' }] });
+        if (body.action === 'inventory_submit') log.push({ at: new Date().toISOString().slice(11, 23), action: body.action, counts: body.counts });
         return send(res, 200, { ok: true, status: 'ok', client_id: body.client_id || '' });
       }
       const rec = { at: new Date().toISOString().slice(11, 23), action: body.action, size: raw.length, slot: body.slot || '', phase: body.phase || '',

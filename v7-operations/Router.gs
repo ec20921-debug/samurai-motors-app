@@ -254,6 +254,25 @@ function doPost(e) {
         }));
       }
 
+      // ── 現場アプリ「在庫」タブ（棚卸し・2026-12-08・FieldInventory.gs） ──
+      case 'inventory_list': {
+        const chatId = String(body.chatId || '');
+        if (!chatId) return jsonOut({ ok: false, error: 'MISSING_CHAT_ID' });
+        return jsonOut(inventoryList_(chatId));
+      }
+
+      case 'inventory_submit': {
+        const chatId = String(body.chatId || '');
+        if (!chatId) return jsonOut(withClientId_({ ok: false, error: 'MISSING_CHAT_ID' }, body));
+        return jsonOut(withClientId_(inventorySubmit_(chatId, { counts: body.counts, at: body.at }, String(body.client_id || '')), body));
+      }
+
+      case 'inventory_request': {
+        const chatId = String(body.chatId || '');
+        if (!chatId) return jsonOut(withClientId_({ ok: false, error: 'MISSING_CHAT_ID' }, body));
+        return jsonOut(withClientId_(inventoryRequest_(chatId, { text: body.text, at: body.at }, String(body.client_id || '')), body));
+      }
+
       // ── 車屋提携 営業ログミニアプリ（saleslog-internal.html） ──
       case 'saleslog_shops': {
         const chatId = String(body.chatId || '');
@@ -471,6 +490,10 @@ function doPost(e) {
       case 'portal_inventory':
         return jsonOut(portalInventory_(body));
 
+      // ── 日本側の入口の「タイルの数字」（PortalTiles.gs・2026-12-09）── 入金待ち・売上・予約など。役割に合う分だけ
+      case 'portal_tiles':
+        return jsonOut(portalTiles_(body));
+
       // ── 日本側の入口の「みんなの場所」（PortalLocations.gs・2026-12-07）── 最後に打刻した位置。全部・経営だけ
       case 'portal_locations':
         return jsonOut(portalLocations_(body));
@@ -489,6 +512,11 @@ function doPost(e) {
 
       case 'osouji_photo':
         return jsonOut(osoujiPhoto_(body));
+      // ── おそうじ当番（OsoujiDuty.gs・2026-12-09）── 今日の当番を返す／1か所ぶんの完了（前と後の写真）を受け取る
+      case 'osouji_duty':
+        return jsonOut(osoujiDuty_(body));
+      case 'osouji_done':
+        return jsonOut(osoujiDone_(body));
 
       // ── 撥水モニター施策 ──
       // water_repellent_lookup（モニターID だけで撥水モニターの行を丸ごと返していた: 会社名・経営者/ドライバーの
@@ -523,8 +551,11 @@ function doPost(e) {
  * whoami の返し方（GET / POST 共通）
  * 匿名で呼べるため、画面に要る項目だけ返す（給与・Chat ID・備考などは返さない。2026-10-09 レビュー）
  */
+// 現場アプリで経費を入力できる人（2026-12-09 Daisuke「現時点ではロン君だけがお金を触る。他の人は入力はできない形に」）。
+//   管理者（admin）と、ここに書いたスタッフID。変える時はここに足して push → deploy
+var EXPENSE_INPUT_STAFF_ = ['STAFF-001'];
 function whoamiStaff_(s) {
-  return s ? { staffId: s.staffId, nameJp: s.nameJp, nameEn: s.nameEn, role: s.role } : null;
+  return s ? { staffId: s.staffId, nameJp: s.nameJp, nameEn: s.nameEn, role: s.role, expense: s.role === 'admin' || EXPENSE_INPUT_STAFF_.indexOf(String(s.staffId)) >= 0 } : null;
 }
 
 /**
