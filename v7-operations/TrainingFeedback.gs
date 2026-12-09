@@ -253,8 +253,8 @@ function trainingFbSendNotes_(day, dryRun) {
   const html = trainingFbNotesHtml_(day, people, by);
   if (!html || dryRun) return html;
   const cfg = getConfig();
-  if (cfg.adminGroupId && cfg.adminDailyReportThreadId) {
-    const res = sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, html, { parse_mode: 'HTML', message_thread_id: Number(cfg.adminDailyReportThreadId), disable_web_page_preview: true });
+  if (cfg.adminGroupId && studyThreadId_(cfg)) {
+    const res = studySendGroup_(cfg, html);
     Logger.log((res && res.ok ? '📤 ' : '❌ ') + '教育アプリのスタッフの声（管理グループ）');
   }
   return html;
@@ -304,8 +304,8 @@ function trainingFbSendReview_(now, dryRun) {
   out.review = trainingFbReviewHtml_(days, people, by, Q);
   if (!dryRun) {
     const cfg = getConfig();
-    if (cfg.adminGroupId && cfg.adminDailyReportThreadId) {
-      const res = sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, out.review, { parse_mode: 'HTML', message_thread_id: Number(cfg.adminDailyReportThreadId), disable_web_page_preview: true });
+    if (cfg.adminGroupId && studyThreadId_(cfg)) {
+      const res = studySendGroup_(cfg, out.review);
       Logger.log((res && res.ok ? '📤 ' : '❌ ') + '教育アプリのふりかえり（管理グループ）');
     }
   }
@@ -423,8 +423,8 @@ function trainingFbSendLicenseWait_(dryRun) {
   const html = trainingFbLicenseWaitHtml_(trainingLicenseWait_());
   if (!html || dryRun) return html;
   const cfg = getConfig();
-  if (cfg.adminGroupId && cfg.adminDailyReportThreadId) {
-    const res = sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, html, { parse_mode: 'HTML', message_thread_id: Number(cfg.adminDailyReportThreadId), disable_web_page_preview: true });
+  if (cfg.adminGroupId && studyThreadId_(cfg)) {
+    const res = studySendGroup_(cfg, html);
     Logger.log((res && res.ok ? '📤 ' : '❌ ') + 'DOJO の免許・止まっている所（管理グループ）');
   }
   return html;

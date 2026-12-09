@@ -31,6 +31,8 @@ function pollInternalBot() {
   try { maybeSendMonthlySalesReport_(); } catch (e) { Logger.log('❌ maybeSendMonthlySalesReport_: ' + e); }
   // 教育アプリの記録を返す（毎日 21:00〜21:29 JST・スイッチ TRAINING_FEEDBACK_ON が '1' のときだけ・TrainingFeedback.gs）
   try { maybeSendTrainingFeedback_(); } catch (e) { Logger.log('❌ maybeSendTrainingFeedback_: ' + e); }
+  // 学習のまとめ（毎朝 9:00〜9:29 JST・「学習」トピックへ・日本語アプリと NYUMON のきのうの分・StudyDigest.gs・2026-12-09）
+  try { maybeSendStudyDigest_(); } catch (e) { Logger.log('❌ maybeSendStudyDigest_: ' + e); }
 
   const props = PropertiesService.getScriptProperties();
   const offsetKey = STORAGE_KEYS.POLL_OFFSET_PREFIX + BOT_TYPE.INTERNAL;
