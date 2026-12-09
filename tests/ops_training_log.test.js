@@ -45,7 +45,7 @@ class FakeSheet {
 
 function makeCtx(opts) {
   opts = opts || {};
-  const people = new FakeSheet([['番号', 'スタッフID', '名前', '有効', 'メモ'], ['1', 'STAFF-001', 'ロン', 'TRUE', ''], ['2', 'STAFF-006', 'ナビン', true, ''], ['3', 'STAFF-008', 'ティヌン', 'FALSE', '']]);
+  const people = new FakeSheet([['番号', 'スタッフID', '名前', '有効', 'メモ'], ['1', 'STAFF-001', 'ロン', 'TRUE', ''], ['2', 'STAFF-006', 'ナビン', true, ''], ['3', 'STAFF-008', 'ティムン', 'FALSE', '']]);
   const sheets = { '人': people };
   if (opts.recRows) sheets['記録'] = new FakeSheet(opts.recRows, opts.recMax);
   const ss = { getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = new FakeSheet()) };
