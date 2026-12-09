@@ -50,7 +50,7 @@
 | 作業管理 | JobManager / JobIdempotency / StaffLookup | 作業開始/完了・写真3方向配信・リピーター判定／v2 の二重処理対策／送り主→スタッフID・スタッフ名（2026-10-31） |
 | 顧客コミュ | CustomerChat / CustomerContact / CustomerNotifier / ForumTopicManager | 転送・連絡先・通知・1顧客1トピック |
 | 決済 | PaymentManager | QR送信・スクショ受付・24h催促 |
-| 提携先 | ShopRouting / ShopGroupGreeting / ShopInvoice / SourceGroupNotify / IndividualPartner / RestaurantPartner / PartnerLang | 店QR・グループ連携・あいさつ文・請求・レジデンス等・個人提携・飲食店（2026-10-29）・グループへの通知の言語（2026-10-26） |
+| 提携先 | ShopRouting / ShopGroupGreeting / ShopInvoice / ShopDunning / SourceGroupNotify / IndividualPartner / RestaurantPartner / PartnerLang | 店QR・グループ連携・あいさつ文・請求・入金待ちのお知らせ（2026-12-09）・レジデンス等・個人提携・飲食店（2026-10-29）・グループへの通知の言語（2026-10-26） |
 | キャンペーン | Campaign / CampaignAssets / CampaignBooking / CampaignScheduler / CampaignSheets | 配信・素材・予約連動・スケジュール・シート |
 | セットアップ系（本番外） | Setup / SetupProperties / GetGroupId / WebhookSetup | .claspignore で push 除外 |
 | ⚠️ 整理候補 | Setup_CampaignBooking / Setup_MenuV2 / Setup_MenuV3 / Migration_ServiceType | **claspignore 漏れで push 対象に残存**（docs/DEPLOY.md 参照） |
@@ -77,6 +77,7 @@
 | `processTelegramQueue` | 1分 | キュー処理（Bot処理の本体）。2026-11-09〜 受付（Supabase）からの `tg_drain` でもその場で走る・1本ずつ（UserLock） |
 | `pollTelegramUpdates` | 1分 | 1分ごとの受け取り（受付で受けている Bot は飛ばす）＋受付の見張り（TgRelay.gs） |
 | `checkUnpaidReminders` | 1時間 | 24h未払い検知→催促 |
+| `checkShopPaymentReminders` | 毎日10時（プノンペン） | 提携店の7日以上の入金待ち→お店のグループへお支払いのお知らせ（週1回・4回まで・ShopDunning.gs・2026-12-09。登録は `shopDunningInstallTrigger` を1回） |
 | `cleanupOldProcessedIds` | 1時間 | 古い処理済みマーカー削除 |
 
 ---
