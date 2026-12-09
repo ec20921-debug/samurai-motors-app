@@ -40,7 +40,7 @@ function makeCtx(opts) {
   const books = opts.books || {};
   const props = Object.assign({ STUDY_TOPIC_ID: '55' }, opts.props || {});
   const cacheMap = {};
-  const sent = [], logs = [];
+  const sent = [], logs = [], locks = [];
   const state = { now: new Date(opts.now || '2026-12-09T16:02:00+07:00') };
   const RealDate = Date;
   class FakeDate extends RealDate { constructor(...a) { if (a.length) super(...a); else super(state.now.getTime()); } static now() { return state.now.getTime(); } }
@@ -50,12 +50,13 @@ function makeCtx(opts) {
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; } }) },
     CacheService: { getScriptCache: () => ({ get: (k) => (opts.noCache ? null : cacheMap[k] || null), put: (k, v) => { cacheMap[k] = v; } }) },
     LanguageApp: { translate: (t) => t },
-    LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
+    LockService: { getScriptLock: () => ({ tryLock: (ms) => { locks.push(ms); return !opts.lockBusy; }, releaseLock: () => { locks.push('release'); } }) },
     SpreadsheetApp: { openById: (id) => {
       const b = books[id];
       if (b === 'ERROR') throw new Error('no access');
       const tabs = (id === NH_A ? [new Sheet('人', PEOPLE_NH)] : []).concat(b || []);
-      return { getSheets: () => tabs, getSheetByName: (n) => tabs.filter((s) => s.getName() === n)[0] || null, getSpreadsheetTimeZone: () => 'Asia/Phnom_Penh' };
+      locks.push('open');
+      return { getSheets: () => tabs, getSheetByName: (n) => tabs.filter((s) => s.getName() === n)[0] || null, getSpreadsheetTimeZone: () => 'Asia/Tokyo' };   // シートの時刻帯がちがっても、プノンペンの時刻で出す
     } },
     findStaffById: (id) => ({ staffId: id, nameJp: id === 'STAFF-008' ? 'そら' : 'あおい' }),
     getConfig: () => ({ adminGroupId: '-100999', adminDailyReportThreadId: '77' }),
@@ -64,7 +65,7 @@ function makeCtx(opts) {
   };
   vm.createContext(ctx);
   ['TrainingLog.gs', 'TrainingFeedback.gs', 'StudyDigest.gs', 'StudyDone.gs'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(OPS, f), 'utf8'), ctx, { filename: f }));
-  return { ctx, sent, logs, props, state, cacheMap };
+  return { ctx, sent, logs, props, state, cacheMap, locks };
 }
 
 // そら（N4）：12/9 16:01 に「今日はここまで」。アプリ27分・22問（正解16）・力だめし 6/12・自分の勉強 30分
@@ -94,7 +95,7 @@ test('「今日はここまで」→ その日の分を記録のシートから�
   assert.ok(m.text.includes('ひとこと：&lt;b&gt;ខ្ញុំ&lt;/b&gt;') && m.text.includes('日本語訳（自動）：わたし'), 'シートの文字は HTML として通さない');
   assert.ok(m.text.includes('2日つづけています'));
   assert.ok(!m.text.includes('来た文字'));
-  assert.equal(props['STUDY_DONE_LAST_STAFF-008'], '2026-12-09 16:01');
+  assert.equal(props['STUDY_DONE_LAST_STAFF-008'], '2026-12-09 16:01#3', '印＝日時と行の番号');
 });
 
 test('同じ「今日はここまで」は1回だけ。新しいのが来たらまた送る', () => {
@@ -108,12 +109,45 @@ test('同じ「今日はここまで」は1回だけ。新しいのが来たら�
   assert.equal(sent.length, 2);
 });
 
-test('続けて呼ばれたら 20秒は受けない（シートを読まない）', () => {
-  const { ctx, sent } = makeCtx({ books: sample() });
+test('同じ分にもう1回押しても、行がちがえば別の1件として送る', () => {
+  const books = sample();
+  const { ctx, sent } = makeCtx({ books });
   assert.equal(ctx.studyDone_({ staffId: 'STAFF-008' }).sent, true);
-  const r = ctx.studyDone_({ staffId: 'STAFF-008' });
-  assert.equal(r.why, 'busy');
-  assert.equal(sent.length, 1);
+  books[NH_B][0].rows.push(['2026/12/09 16:01', '🙂 ふつう', '', '', '', '23分', '']);
+  assert.equal(ctx.studyDone_({ staffId: 'STAFF-008' }).sent, true);
+  assert.equal(sent.length, 2);
+});
+
+test('シートを読むのはロックの外。ロックが取れなければ送らず、印も付けない（次で送れる）', () => {
+  const a = makeCtx({ books: sample() });
+  a.ctx.studyDone_({ staffId: 'STAFF-008' });
+  const firstLock = a.locks.findIndex((x) => typeof x === 'number');
+  assert.ok(a.locks.lastIndexOf('open') < firstLock, 'シートを開くのは全部ロックの前');
+  assert.equal(a.locks[firstLock], 5000);
+  assert.equal(a.locks[a.locks.length - 1], 'release');
+  const b = makeCtx({ books: sample(), lockBusy: true });
+  assert.equal(b.ctx.studyDone_({ staffId: 'STAFF-008' }).why, 'busy');
+  assert.equal(b.sent.length, 0);
+  assert.equal(b.props['STUDY_DONE_LAST_STAFF-008'], undefined);
+});
+
+test('何も送らない呼び出しが続いても、そのあとの本物の1件は送る（先に来た呼び出しで止めない）', () => {
+  const books = sample();
+  const { ctx, sent } = makeCtx({ books });
+  assert.equal(ctx.studyDone_({ staffId: 'STAFF-008' }).sent, true);
+  for (let i = 0; i < 5; i++) assert.equal(ctx.studyDone_({ staffId: 'STAFF-008' }).why, 'same');
+  books[NH_B][0].rows.push(['2026/12/09 16:02', '😓 むずかしかった', '', '', '', '28分', '']);
+  assert.equal(ctx.studyDone_({ staffId: 'STAFF-008' }).sent, true);
+  assert.equal(sent.length, 2);
+});
+
+test('ひとことが長くて記号だらけでも、1通の長さをこえない（ひとことを省いて送る）', () => {
+  const books = sample();
+  books[NH_B][0].rows.push(['2026/12/09 16:03', '🙂 ふつう', '', '<'.repeat(400), '&'.repeat(600), '28分', '']);
+  const { ctx, sent } = makeCtx({ books });
+  assert.equal(ctx.studyDone_({ staffId: 'STAFF-008' }).sent, true);
+  assert.ok(sent[0].text.length < 3800);
+  assert.ok(sent[0].text.includes('ひとこと：（長いので') && sent[0].text.includes('アプリ 27分'));
 });
 
 test('古い分（24時間より前）・声が無い人は送らない', () => {

@@ -13,7 +13,8 @@
  * 【来た文字を信じない】
  *   受け取るのはスタッフID だけ。文面の中身（分・点・きもち・ひとこと）は、すべて記録のシートから読む。
  *   だれかが勝手に呼んでも、シートに新しい「今日はここまで」が無ければ何も送らない（同じ1件は1回だけ）。
- *   対象は TRAINING_NIHONGO_SHEETS_ にいる人だけ。同じ人は 20秒に1回まで。
+ *   対象は TRAINING_NIHONGO_SHEETS_ にいる人だけ。
+ *   シートを読むのはロックの外。ロックは「同じ1件か確かめる → 送る → 印を付ける」の間だけ（ほかの機能を待たせない）。
  *
  * 【送り先】 studySendGroup_（「学習」トピック。無い・送れない時は日報のトピック）
  * 【止める】 Script Property「STUDY_DONE_ON」を '0'
@@ -23,11 +24,12 @@
 const STUDY_DONE_ON_PROP_ = 'STUDY_DONE_ON';          // '0' のときだけ止まる（既定は送る）
 const STUDY_DONE_LAST_PROP_ = 'STUDY_DONE_LAST_';     // + スタッフID ＝ 最後に知らせた「今日はここまで」の日時
 const STUDY_DONE_MAX_AGE_MS_ = 24 * 3600 * 1000;      // これより古い「今日はここまで」は知らせない（初めて動かした時に昔の分を送らない）
-const STUDY_DONE_GAP_SEC_ = 20;
+const STUDY_DONE_LOCK_MS_ = 5000;                     // ロックを待つのはここまで（取れなければ送らない。朝のまとめには出る）
+const STUDY_DONE_MAX_LEN_ = 3800;                     // Telegram の1通は 4096 字まで。こえそうなら、ひとことを省く
 const STUDY_DONE_VOICE_RE_ = /^💬 .*の声$/;
 
 /** '2026/12/09 16:01'（プノンペンの時刻）→ Date。読めなければ null */
-function studyDoneWhen_(v, tz) {
+function studyDoneWhen_(v) {
   if (Object.prototype.toString.call(v) === '[object Date]') return isNaN(v.getTime()) ? null : v;
   const m = String(v == null ? '' : v).trim().replace(/^'/, '').match(/^(\d{4})[\/\-](\d{2})[\/\-](\d{2})[ T](\d{2}):(\d{2})/);
   if (!m) return null;
@@ -41,20 +43,19 @@ function studyDoneWhen_(v, tz) {
  */
 function studyDoneRead_(sheetId) {
   const book = SpreadsheetApp.openById(sheetId);
-  let tz = TRAINING_FB_TZ_;
-  try { tz = book.getSpreadsheetTimeZone() || tz; } catch (e) { /* 既定のまま */ }
+  const tz = TRAINING_FB_TZ_;   // 日本語アプリの記録はプノンペンの時刻の文字。シートの時刻帯の設定にはよらない
   const voice = book.getSheets().filter(function (s) { return STUDY_DONE_VOICE_RE_.test(s.getName()); })[0];
   if (!voice) return null;
   const vv = voice.getDataRange().getValues();
   let last = null;
   for (let i = vv.length - 1; i >= 1; i--) {
-    const at = studyDoneWhen_(vv[i][0], tz);
-    if (at) { last = { row: vv[i], at: at }; break; }
+    const at = studyDoneWhen_(vv[i][0]);
+    if (at) { last = { row: vv[i], at: at, rowNo: i + 1 }; break; }
   }
   if (!last) return null;
   const day = Utilities.formatDate(last.at, tz, 'yyyy-MM-dd');
   const out = {
-    key: Utilities.formatDate(last.at, tz, 'yyyy-MM-dd HH:mm'), at: last.at, day: day, hm: Utilities.formatDate(last.at, tz, 'H:mm'),
+    key: Utilities.formatDate(last.at, tz, 'yyyy-MM-dd HH:mm') + '#' + last.rowNo, at: last.at, day: day, hm: Utilities.formatDate(last.at, tz, 'H:mm'),
     mood: String(last.row[1] || '').trim(), tags: String(last.row[2] || '').trim(), text: String(last.row[3] || '').trim(), ja: String(last.row[4] || '').trim(),
     voiceMin: Math.round(Number(String(last.row[5] || '').replace(/[^\d.]/g, '')) || 0),
     app: 0, answered: 0, correct: 0, streak: 0, self: 0, how: [], exams: []
@@ -96,7 +97,7 @@ function studyDoneRead_(sheetId) {
 }
 
 /** 文面（管理グループ向け・日本語） */
-function studyDoneHtml_(name, course, r) {
+function studyDoneHtml_(name, course, r, noText) {
   const E = trainingFbEsc_;
   const md = Number(r.day.substring(5, 7)) + '/' + Number(r.day.substring(8, 10)) + '（' + STUDY_WD_[studyWeekday_(r.day)] + '）';
   const lines = ['✅ <b>' + E(name) + '</b>' + (course ? '（目標 ' + E(course) + '）' : '') + 'が、今日の日本語を終えました', '　' + md + ' ' + r.hm + '（プノンペン時間）'];
@@ -108,12 +109,14 @@ function studyDoneHtml_(name, course, r) {
   if (r.self) lines.push('📖 自分の勉強 ' + r.self + '分' + (r.how.length ? '（' + E(r.how.slice(0, 3).join('・')) + '）' : ''));
   if (r.mood) lines.push('きもち：' + E(r.mood));
   if (r.tags) lines.push('項目：' + E(r.tags));
-  if (r.text) {
+  if (r.text && noText) lines.push('ひとこと：（長いので、記録のシートの「声」タブで）');
+  else if (r.text) {
     lines.push('ひとこと：' + E(r.text.substring(0, 400)));
     if (r.ja && r.ja !== r.text) lines.push('日本語訳（自動）：' + E(r.ja.substring(0, 600)));
   }
   if (r.streak > 1) lines.push('🔥 ' + r.streak + '日つづけています');
-  return lines.join('\n');
+  const html = lines.join('\n');
+  return html.length > STUDY_DONE_MAX_LEN_ && !noText ? studyDoneHtml_(name, course, r, true) : html;
 }
 
 /**
@@ -128,24 +131,22 @@ function studyDone_(body, dryRun) {
     if (!hit) return { ok: false, error: 'STAFF' };
     const props = PropertiesService.getScriptProperties();
     if (!dryRun && props.getProperty(STUDY_DONE_ON_PROP_) === '0') return { ok: true, sent: false, why: 'off' };
-    const cache = CacheService.getScriptCache();
-    if (!dryRun) {
-      if (cache.get('study_done_' + staffId)) return { ok: true, sent: false, why: 'busy' };
-      cache.put('study_done_' + staffId, '1', STUDY_DONE_GAP_SEC_);
-    }
+    // シートを読むのはロックの外（数秒かかる。ほかの機能を待たせない）
+    const r = studyDoneRead_(hit.id);
+    if (!r) return { ok: true, sent: false, why: 'none' };
+    if (new Date().getTime() - r.at.getTime() > STUDY_DONE_MAX_AGE_MS_) return { ok: true, sent: false, why: 'old' };
+    const lastKey = STUDY_DONE_LAST_PROP_ + staffId;
+    if (!dryRun && props.getProperty(lastKey) === r.key) return { ok: true, sent: false, why: 'same' };
+    const s = findStaffById(staffId);
+    const html = studyDoneHtml_((s && (s.nameJp || s.nameEn)) || staffId, studyCourses_()[staffId] || '', r);
+    if (dryRun) return { ok: true, sent: false, why: 'dry', html: html };
+    const cfg = getConfig();
+    if (!cfg.adminGroupId) return { ok: true, sent: false, why: 'group' };
+    // ロックは「同じ1件か確かめる → 送る → 印を付ける」の間だけ（2本重なって2通送らない）
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(15000)) return { ok: true, sent: false, why: 'busy' };
+    if (!lock.tryLock(STUDY_DONE_LOCK_MS_)) return { ok: true, sent: false, why: 'busy' };
     try {
-      const r = studyDoneRead_(hit.id);
-      if (!r) return { ok: true, sent: false, why: 'none' };
-      if (new Date().getTime() - r.at.getTime() > STUDY_DONE_MAX_AGE_MS_) return { ok: true, sent: false, why: 'old' };
-      const lastKey = STUDY_DONE_LAST_PROP_ + staffId;
-      if (!dryRun && props.getProperty(lastKey) === r.key) return { ok: true, sent: false, why: 'same' };
-      const s = findStaffById(staffId);
-      const html = studyDoneHtml_((s && (s.nameJp || s.nameEn)) || staffId, studyCourses_()[staffId] || '', r);
-      if (dryRun) return { ok: true, sent: false, why: 'dry', html: html };
-      const cfg = getConfig();
-      if (!cfg.adminGroupId) return { ok: true, sent: false, why: 'group' };
+      if (props.getProperty(lastKey) === r.key) return { ok: true, sent: false, why: 'same' };
       const res = studySendGroup_(cfg, html);
       if (!(res && res.ok)) { Logger.log('❌ 今日はここまで（学習トピック）送れませんでした ' + staffId); return { ok: true, sent: false, why: 'send' }; }
       props.setProperty(lastKey, r.key);
