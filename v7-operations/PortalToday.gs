@@ -70,6 +70,71 @@ function portalAttendanceLines_(ppToday) {
   return out.reverse();
 }
 
+/**
+ * 入口の「対応が必要」カード（2026-12-09 Daisuke「在庫のボタンほしいな。無入金は赤だな」）
+ *   入金待ち … 全部・経営だけ（お金なのでメンバーには出さない）。1件でもあれば tone=alert（赤）
+ *   在庫 ………… 日本側の全員。少ない品目があれば tone=alert（赤）、今週まだ数えていなければ tone=warn
+ * カードの形: { key, icon, title, tone: 'alert'|'warn'|'ok', summary, lines, href }
+ */
+function portalAlertCards_(role) {
+  const out = [];
+  if (role === 'admin' || role === 'exec') {
+    try {
+      const d = readPaymentWaitData_();
+      if (d) {
+        let count = 0, amount = 0;
+        const lines = d.groups.slice(0, 8).map(function (g) {   // 金額の大きい会社から8社まで（合計は下で全件から数える）
+          const range = g.from ? '（' + paymentWaitMd_(g.from) + (g.to && g.to !== g.from ? '〜' + paymentWaitMd_(g.to) : '') + '）' : '';
+          return String(g.name).substring(0, 40) + '　' + g.count + '台・' + paymentWaitUsd_(g.amount) + range;
+        });
+        d.groups.forEach(function (g) { count += g.count; amount += g.amount; });
+        out.push(count
+          ? { key: 'payment', icon: '💵', title: '入金待ち', tone: 'alert', summary: count + '台・' + paymentWaitUsd_(amount), lines: lines }
+          : { key: 'payment', icon: '💵', title: '入金待ち', tone: 'ok', summary: 'なし', lines: [] });
+      }
+    } catch (err) {
+      Logger.log('⚠️ 入口: 入金待ちを読めませんでした: ' + err);
+      out.push({ key: 'payment', icon: '💵', title: '入金待ち', tone: 'warn', summary: '読めませんでした', lines: [] });
+    }
+  }
+  try {
+    const st = readInventoryStatus_();
+    if (st) {
+      const lines = st.low.slice(0, 8).map(function (x) { return String(x.name).substring(0, 40) + '　' + x.count + x.unit + '（ライン ' + x.line + '）'; });
+      const tone = st.low.length ? 'alert' : (st.countedThisWeek ? 'ok' : 'warn');
+      const summary = st.low.length ? '少ない ' + st.low.length + '品目' : (st.countedThisWeek ? '少ない品目なし' : '今週まだ数えていません');
+      out.push({ key: 'inventory', icon: '📦', title: '在庫', tone: tone, summary: summary, lines: lines, href: '#/inventory' });
+    }
+  } catch (err) {
+    Logger.log('⚠️ 入口: 在庫を読めませんでした: ' + err);
+    out.push({ key: 'inventory', icon: '📦', title: '在庫', tone: 'warn', summary: '読めませんでした', lines: [], href: '#/inventory' });
+  }
+  return out;
+}
+
+/**
+ * 在庫の画面（名鑑の #/inventory）。日本側の全員（全部・経営・メンバー）に返す。書き込みはしない
+ * @param {Object} body - { token, apikey }（portalToday_ と同じ）
+ */
+function portalInventory_(body) {
+  try {
+    const role = portalRoleOf_(String((body && body.token) || ''), String((body && body.apikey) || ''));
+    if (role !== 'admin' && role !== 'exec' && role !== 'member') return { ok: false, error: 'FORBIDDEN' };
+    const cache = CacheService.getScriptCache();
+    const hit = cache.get('ptl_inv_v1');
+    if (hit) { try { return JSON.parse(hit); } catch (e) { /* 作り直す */ } }
+    const d = readInventoryItems_();
+    if (!d) return { ok: false, error: 'NO_INVENTORY' };
+    const out = { ok: true, at: Utilities.formatDate(new Date(), OPS_TZ, 'M/d H:mm'), lastCounted: d.lastCounted,
+      countedThisWeek: d.countedThisWeek, items: d.items };
+    try { cache.put('ptl_inv_v1', JSON.stringify(out), PORTAL_DATA_TTL_); } catch (e) { /* 大きすぎる時はキャッシュしない */ }
+    return out;
+  } catch (err) {
+    Logger.log('❌ 在庫画面: ' + String(err).substring(0, 200));
+    return { ok: false, error: 'SERVER' };
+  }
+}
+
 /** 役割に合わせた「今日」のカード */
 function portalBuildCards_(role, ppToday) {
   const cards = [];
@@ -101,7 +166,8 @@ function portalToday_(body) {
     const key = 'ptl_d_' + level + '_' + ppToday;
     const hit = cache.get(key);
     if (hit) { try { return JSON.parse(hit); } catch (e) { /* 作り直す */ } }
-    const out = { ok: true, date: ppToday, at: Utilities.formatDate(new Date(), OPS_TZ, 'H:mm'), cards: portalBuildCards_(level, ppToday) };
+    const out = { ok: true, date: ppToday, at: Utilities.formatDate(new Date(), OPS_TZ, 'H:mm'), cards: portalBuildCards_(level, ppToday),
+      alerts: portalAlertCards_(level) };   // 2026-12-09: 入金待ち（全部・経営だけ）・在庫。名鑑の入口のいちばん上に出す
     try { cache.put(key, JSON.stringify(out), PORTAL_DATA_TTL_); } catch (e) { /* 大きすぎる時はキャッシュしない */ }
     return out;
   } catch (err) {

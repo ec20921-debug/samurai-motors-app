@@ -18,43 +18,53 @@ const PAYMENT_WAIT_NO_NAME_ = '個人のお客様（Bot 予約）';
 /** 日報に入れる「💵 入金待ち」欄の文字列 */
 function buildPaymentWaitSection_() {
   try {
-    const cfg = getConfig();
-    if (!cfg.v7SpreadsheetId) return '';
-    const ss = SpreadsheetApp.openById(cfg.v7SpreadsheetId);
-    const sheet = ss.getSheetByName('予約');
-    if (!sheet) throw new Error('v7「予約」シート未発見');
-    const ssTz = ss.getSpreadsheetTimeZone() || OPS_TZ;
-
-    const lastRow = sheet.getLastRow();
-    const rows = [];
-    if (lastRow >= 2) {
-      const values = sheet.getRange(1, 1, lastRow, sheet.getLastColumn()).getValues();
-      const hdr = values[0];
-      for (let i = 1; i < values.length; i++) {
-        const o = {};
-        hdr.forEach(function(h, j) { if (h) o[String(h)] = values[i][j]; });
-        rows.push(o);
-      }
-    }
-
-    // メモのタブは無くてもよい（無ければメモなしで出す）
-    let memos = [];
-    try {
-      const memoSheet = ss.getSheetByName(PAYMENT_WAIT_MEMO_SHEET_);
-      if (memoSheet && memoSheet.getLastRow() >= 2) {
-        memos = memoSheet.getRange(2, 1, memoSheet.getLastRow() - 1, 3).getValues().map(function(r) {
-          return { name: r[0], memo: r[1], updated: r[2] };
-        });
-      }
-    } catch (e) {
-      Logger.log('⚠️ 日報: 入金待ちメモの読取失敗（メモなしで出す）: ' + e);
-    }
-
-    return formatPaymentWaitSection_(summarizePaymentWait_(rows, ssTz), memos, ssTz);
+    const d = readPaymentWaitData_();
+    if (!d) return '';
+    return formatPaymentWaitSection_(d.groups, d.memos, d.tz);
   } catch (err) {
     Logger.log('⚠️ 日報: 入金待ち欄の生成失敗: ' + err);
     return '💵 <b>入金待ち</b>\n　（予約シートの読取失敗: ' + escapeHtml_(String(err)) + '）';
   }
+}
+
+/**
+ * 入金待ちを読む（日報と、名鑑の入口の両方で使う・2026-12-09 に日報の関数から切り出した）
+ * @return {{groups:Array, memos:Array, tz:string}|null} v7 の ID が設定に無い時は null。読めない時は例外
+ */
+function readPaymentWaitData_() {
+  const cfg = getConfig();
+  if (!cfg.v7SpreadsheetId) return null;
+  const ss = SpreadsheetApp.openById(cfg.v7SpreadsheetId);
+  const sheet = ss.getSheetByName('予約');
+  if (!sheet) throw new Error('v7「予約」シート未発見');
+  const ssTz = ss.getSpreadsheetTimeZone() || OPS_TZ;
+
+  const lastRow = sheet.getLastRow();
+  const rows = [];
+  if (lastRow >= 2) {
+    const values = sheet.getRange(1, 1, lastRow, sheet.getLastColumn()).getValues();
+    const hdr = values[0];
+    for (let i = 1; i < values.length; i++) {
+      const o = {};
+      hdr.forEach(function(h, j) { if (h) o[String(h)] = values[i][j]; });
+      rows.push(o);
+    }
+  }
+
+  // メモのタブは無くてもよい（無ければメモなしで出す）
+  let memos = [];
+  try {
+    const memoSheet = ss.getSheetByName(PAYMENT_WAIT_MEMO_SHEET_);
+    if (memoSheet && memoSheet.getLastRow() >= 2) {
+      memos = memoSheet.getRange(2, 1, memoSheet.getLastRow() - 1, 3).getValues().map(function(r) {
+        return { name: r[0], memo: r[1], updated: r[2] };
+      });
+    }
+  } catch (e) {
+    Logger.log('⚠️ 日報: 入金待ちメモの読取失敗（メモなしで出す）: ' + e);
+  }
+
+  return { groups: summarizePaymentWait_(rows, ssTz), memos: memos, tz: ssTz };
 }
 
 /** 管理者メモから客名を取り出す（「客名:LUXE Auto｜…」→ 'LUXE Auto'） */

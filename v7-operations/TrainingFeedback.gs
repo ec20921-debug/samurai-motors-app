@@ -564,7 +564,7 @@ function trainingProgressBuild_(now) {
 // 日本語アプリ（SAMURAI NIHONGO）の分数も、名鑑の「学習」に出す（2026-12-01 Daisuke）。人ごとの記録のシートの「日別」「いま」を読むだけ
 const TRAINING_NIHONGO_SHEETS_ = [
   { staffId: 'STAFF-006', id: '1ggs8knh6S1RCcQ2Sg-eqD_yTEPe2CxIu2hVoWzAhc9w' },   // ナビン
-  { staffId: 'STAFF-008', id: '1yBs0y1bVw99LBRheXVDsPG1F0kpbDJ1opIa8l0JqvYQ' }    // ティヌン（v14 で分けたシート）
+  { staffId: 'STAFF-008', id: '1yBs0y1bVw99LBRheXVDsPG1F0kpbDJ1opIa8l0JqvYQ' }    // ティムン（v14 で分けたシート）
 ];
 
 /** 日本語アプリ → { スタッフID: { mins:[14日], minutes7, minutesTotal, days14, lastDay, streak, rank, lesson } }。読めない人は入れない */

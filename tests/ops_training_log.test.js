@@ -45,7 +45,7 @@ class FakeSheet {
 
 function makeCtx(opts) {
   opts = opts || {};
-  const people = new FakeSheet([['番号', 'スタッフID', '名前', '有効', 'メモ'], ['1', 'STAFF-001', 'ロン', 'TRUE', ''], ['2', 'STAFF-006', 'ナビン', true, ''], ['3', 'STAFF-008', 'ティヌン', 'FALSE', '']]);
+  const people = new FakeSheet([['番号', 'スタッフID', '名前', '有効', 'メモ'], ['1', 'STAFF-001', 'ロン', 'TRUE', ''], ['2', 'STAFF-006', 'ナビン', true, ''], ['3', 'STAFF-008', 'ティムン', 'FALSE', '']]);
   const sheets = { '人': people };
   if (opts.recRows) sheets['記録'] = new FakeSheet(opts.recRows, opts.recMax);
   const ss = { getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = new FakeSheet()) };
@@ -310,7 +310,7 @@ test('版だけ聞く（check）：版が違っても中身は返さない・丸
 // ── DOJO（技術編）を同じ受け口で配る（2026-12-07）──
 function dojoCtx(extra) {
   const t = makeCtx(Object.assign({ appHtml: APP_HTML, props: { TRAINING_DOJO_FILE_ID: 'dojo-file' } }, extra || {}));
-  t.sheets['人'].rows = [['番号', 'スタッフID', '名前', '有効', '教える人', 'DOJO'], ['1', 'STAFF-001', 'ロン', 'TRUE', 'TRUE', 'TRUE'], ['2', 'STAFF-006', 'ナビン', true, '', ''], ['3', 'STAFF-008', 'ティヌン', 'TRUE', '', 'FALSE']];
+  t.sheets['人'].rows = [['番号', 'スタッフID', '名前', '有効', '教える人', 'DOJO'], ['1', 'STAFF-001', 'ロン', 'TRUE', 'TRUE', 'TRUE'], ['2', 'STAFF-006', 'ナビン', true, '', ''], ['3', 'STAFF-008', 'ティムン', 'TRUE', '', 'FALSE']];
   return t;
 }
 

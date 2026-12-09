@@ -52,7 +52,7 @@ function sampleRows() {
   for (let i = 0; i < 6; i++) N('view', 'TIME-1m', '2026-12-09T08:1' + i + ':00');
   N('correct', 'Q-S2-1', '2026-12-09T08:11:00'); N('incorrect', 'Q-S6-1', '2026-12-09T08:12:00'); N('stamp', 'GLASS', '2026-12-09T08:14:00');
   N('question', 'ONR <b>256</b> ប្រើសម្រាប់អ្វី?', '2026-12-09T08:15:00');
-  // ティヌン：12/9 だけ
+  // ティムン：12/9 だけ
   for (let i = 0; i < 4; i++) T('view', 'TIME-1m', '2026-12-09T09:0' + i + ':00');
   T('incorrect', 'Q-S6-1', '2026-12-09T09:02:00'); T('correct', 'Q-BASIC-1', '2026-12-09T09:03:00'); T('exam_done', 'NYUMON-EXAM 18/20 pass', '2026-12-09T09:04:00');
   // 範囲の外（12/5）
@@ -63,14 +63,14 @@ function sampleRows() {
 function makeCtx(opts) {
   opts = opts || {};
   const sheets = {
-    '人': new Sheet([['番号', 'スタッフID', '名前', '有効', '教える人', 'メモ'], ['1', 'STAFF-001', 'ロン', 'TRUE', 'TRUE', ''], ['2', 'STAFF-006', 'ナビン', true, '', ''], ['3', 'STAFF-008', 'ティヌン', 'TRUE', 'FALSE', '']]),
+    '人': new Sheet([['番号', 'スタッフID', '名前', '有効', '教える人', 'メモ'], ['1', 'STAFF-001', 'ロン', 'TRUE', 'TRUE', ''], ['2', 'STAFF-006', 'ナビン', true, '', ''], ['3', 'STAFF-008', 'ティムン', 'TRUE', 'FALSE', '']]),
     '記録': new Sheet(opts.rows || sampleRows()),
     '問題': new Sheet(Q_ROWS)
   };
   Object.assign(sheets, opts.sheets || {});
   const props = Object.assign({}, opts.props || {});
   const sent = [], logs = [];
-  const staff = { 'STAFF-001': { staffId: 'STAFF-001', chatId: '111', nameJp: 'ロン', nameEn: 'Ron' }, 'STAFF-006': { staffId: 'STAFF-006', chatId: '222', nameJp: 'ナビン', nameEn: 'Navin' }, 'STAFF-008': { staffId: 'STAFF-008', chatId: '333', nameJp: 'ティヌン', nameEn: 'Tinun' } };
+  const staff = { 'STAFF-001': { staffId: 'STAFF-001', chatId: '111', nameJp: 'ロン', nameEn: 'Ron' }, 'STAFF-006': { staffId: 'STAFF-006', chatId: '222', nameJp: 'ナビン', nameEn: 'Navin' }, 'STAFF-008': { staffId: 'STAFF-008', chatId: '333', nameJp: 'ティムン', nameEn: 'Tinun' } };
   const state = { now: new Date(opts.now || '2026-12-09T21:05:00+09:00') };
   const RealDate = Date;
   class FakeDate extends RealDate { constructor(...a) { if (a.length) super(...a); else super(state.now.getTime()); } static now() { return state.now.getTime(); } }
@@ -153,7 +153,7 @@ test('管理グループへ：人ごとのまとめ・2人以上がまちがえ�
   assert.ok(t.includes('（12/7〜12/9）'));
   assert.ok(t.includes('<b>ロン</b>：記録なし'));
   assert.ok(t.includes('<b>ナビン</b>：やった日 2/3日・15分・問題 6問（正解 3＝50%）・スタンプ 1'));
-  assert.ok(t.includes('<b>ティヌン</b>：やった日 1/3日・4分・問題 2問（正解 1＝50%）'));
+  assert.ok(t.includes('<b>ティムン</b>：やった日 1/3日・4分・問題 2問（正解 1＝50%）'));
   assert.ok(t.includes('🎓 本番テスト：NYUMON-EXAM 18/20 pass'));
   assert.ok(t.includes('2人がまちがえた：Q-S6-1'));
   assert.ok(t.includes('「分かりにくい」が押された：Q-S6-1'));
@@ -313,9 +313,9 @@ test('DOJO の免許：テスト合格 → 承諾待ち／承諾ずみ → 動�
     ['番号', '名前', 'サービス', 'ロン君の承諾の日', '五木田さんのOK', '有効', 'メモ', '書き方', '動画を送った日'],
     ['', '', '', '', '', '', '', '書き方…', ''],
     ['1', 'ロン', 'GLASS', '2026-12-07', true, true, '', '', ''],
-    ['3', 'ティヌン', 'HEADLIGHT', '2026-12-09', '', '', '', '', ''],
-    ['3', 'ティヌン', 'GLASS', '2026-12-09', '', '', '', '', '2026-12-10'],
-    ['3', 'ティヌン', 'POLISH', '2026-12-09', '', 'FALSE', '', '', '']
+    ['3', 'ティムン', 'HEADLIGHT', '2026-12-09', '', '', '', '', ''],
+    ['3', 'ティムン', 'GLASS', '2026-12-09', '', '', '', '', '2026-12-10'],
+    ['3', 'ティムン', 'POLISH', '2026-12-09', '', 'FALSE', '', '', '']
   ]) } });
   const list = JSON.parse(JSON.stringify(ctx.trainingLicenseWait_()));
   assert.deepEqual(list.map((x) => x.no + ' ' + x.svc + ' ' + x.stage), ['2 GLASS ron', '3 GLASS gokita', '3 HEADLIGHT video']);
@@ -323,8 +323,8 @@ test('DOJO の免許：テスト合格 → 承諾待ち／承諾ずみ → 動�
   assert.equal(sent.length, 1);
   assert.equal(sent[0].chatId, '-100999'); assert.equal(sent[0].o.message_thread_id, 77);
   assert.match(html, /ナビン<\/b>：GLASS のテスト合格（12\/8）[\s\S]*ロン君の承諾を待っています/);
-  assert.match(html, /ティヌン<\/b>：HEADLIGHT[\s\S]*施工の動画を待っています/);
-  assert.match(html, /ティヌン<\/b>：GLASS[\s\S]*動画 済み（12\/10）[\s\S]*五木田さんの確認を待っています/);
+  assert.match(html, /ティムン<\/b>：HEADLIGHT[\s\S]*施工の動画を待っています/);
+  assert.match(html, /ティムン<\/b>：GLASS[\s\S]*動画 済み（12\/10）[\s\S]*五木田さんの確認を待っています/);
   assert.ok(!html.includes('ロン</b>') && !html.includes('POLISH'));
 });
 
