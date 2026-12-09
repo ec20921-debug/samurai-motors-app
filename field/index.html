@@ -173,8 +173,8 @@ main.tabbed{padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}
 /* 在庫タブ（棚卸し・2026-12-08） */
 .inv-row{display:grid;grid-template-columns:72px 1fr;gap:10px;padding:12px 0;border-bottom:1px solid #e7ebf1}
 .inv-row:last-child{border-bottom:0}
-.inv-ph{width:72px;height:72px;border-radius:10px;background:#fff;border:1px solid #e1e6ed;display:grid;place-items:center;font-size:24px;overflow:hidden}
-.inv-ph img{width:100%;height:100%;object-fit:contain}   /* 商品の全体を見せる（上だけ・見切れにしない・2026-12-09） */
+.inv-ph{position:relative;width:72px;height:72px;border-radius:10px;background:#fff;border:1px solid #e1e6ed;display:grid;place-items:center;font-size:24px;overflow:hidden}
+.inv-ph img{position:absolute;top:3px;left:3px;width:66px;height:66px;max-width:none;object-fit:contain}   /* 商品の全体を見せる。大きさは px で決める（iPhone の Safari は、グリッドの中の height:100% が効かず縦長の写真がはみ出す・2026-12-09） */
 .inv-nm{font-weight:700;line-height:1.3}
 .inv-sub{font-size:13px;color:var(--sub);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .inv-pill{font-size:12px;font-weight:700;padding:1px 8px;border-radius:99px}
@@ -408,7 +408,7 @@ body.test .bar::before{content:"🧪 TEST";position:absolute;right:12px;top:-30p
 // ═══════════════════════════════════════════════════════════════
 //  設定
 // ═══════════════════════════════════════════════════════════════
-var APP_VERSION = 'field-20261209-102515';   // stamp_build.py が同期時に書き換える
+var APP_VERSION = 'field-20261209-103356';   // stamp_build.py が同期時に書き換える
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbwV8eVN6KJvfMnQLkNmbOqYsjpvQSJTCqk40kfyMFzRjxFItJ8-4VxOV4U9MojLH4U/exec';
 var OLD_APP_URL = '../job-manager.html';
 var OSJ_URL = '../../samurai-osouji/';   // おそうじの画面（同じ置き場）
