@@ -21,6 +21,7 @@ const CONFIG_KEYS = {
   ADMIN_DAILY_REPORT_THREAD_ID:'ADMIN_DAILY_REPORT_THREAD_ID',  // 日報トピック（157）
   ADMIN_EXPENSE_THREAD_ID:     'ADMIN_EXPENSE_THREAD_ID',       // 経費トピック（任意、未設定なら日報トピックへ）
   ADMIN_PARTNER_THREAD_ID:     'ADMIN_PARTNER_THREAD_ID',       // パートナートピック（紹介・承認）
+  ADMIN_INVENTORY_THREAD_ID:   'ADMIN_INVENTORY_THREAD_ID',     // 在庫トピック「📦 在庫」（setupInventoryTopic が保存・InventoryTopic.gs。未設定なら日報トピックへ）
 
   // Google Workspace
   OPERATIONS_SPREADSHEET_ID: 'OPERATIONS_SPREADSHEET_ID',

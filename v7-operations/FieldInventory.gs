@@ -156,19 +156,17 @@ function invPressedAt_(at) {
 }
 
 function invNotifyAdmin_(staff, when, clean, lows, total) {
+  // 数だけを並べる（2026-12-09 Daisuke「🔴 少ない・補充の手配を・（ライン 5）は出さず、数えた品目を全部」）。
+  // 送り先は「📦 在庫」トピック（InventoryTopic.gs。未設定の間だけ日報トピック）。lows は戻り値用に残す
   var cfg = getConfig();
   if (!cfg.adminGroupId) return;
   var text = '📦 <b>棚卸し</b>（' + when + '・' + invEsc_(staff.nameJp) + '）\n数えた: ' + clean.length + ' / ' + total + ' 品目';
-  if (lows.length) {
-    text += '\n🔴 少ない ' + lows.length + '件 → 補充の手配を';
-    lows.forEach(function (c) {
-      text += '\n・' + invEsc_(c.item.nameJa) + '：' + c.count + invEsc_(c.item.unit) + '（ライン ' + c.item.low + '）';
-    });
-  } else {
-    text += '\n🟢 少ない品目はありません';
-  }
+  clean.forEach(function (c) {
+    text += '\n・' + invEsc_(c.item.nameJa) + '：' + c.count + invEsc_(c.item.unit);
+  });
   var opts = { parse_mode: 'HTML', disable_web_page_preview: true };
-  if (cfg.adminDailyReportThreadId) opts.message_thread_id = Number(cfg.adminDailyReportThreadId);
+  var thread = inventoryThreadId_();
+  if (thread) opts.message_thread_id = thread;
   sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, text, opts);
 }
 

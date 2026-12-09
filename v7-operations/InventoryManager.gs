@@ -7,7 +7,7 @@
  *       棚卸履歴:     A 棚卸日時 / B 担当 / C ID / D 個数 / E 品名 / F メモ / G client_id（現場アプリ「在庫」タブから追記・FieldInventory.gs）
  *   - 在庫GSSのIDは、この業務GSSの「設定」タブ A列「在庫管理GSS ID」の B列から読む（コードに ID を書かない）
  *   - 毎週金曜（棚卸し日）の日報（JST 20:30）に「在庫」セクションを1ブロック追加する。
- *     少ないライン以下の品目と、今週の棚卸しが未実施かどうかを出す。
+ *     今週数えた品目の数だけを並べる（未実施なら ⚠️）。少ないラインは出さない（2026-12-09・シートの列は残す）。
  *   - 読み取りに失敗しても日報全体は止めない（空文字を返す）。
  */
 
@@ -31,41 +31,41 @@ function getInventorySpreadsheetId_() {
 }
 
 /**
- * 在庫の状態を読む
- * @return {{low: Array<{name,count,unit,line}>, countedThisWeek: boolean, total: number} | null}
+ * 在庫の状態を読む（数だけ。少ないラインは見ない・2026-12-09 Daisuke「日報の在庫欄も数だけ」）
+ *   今週（直近7日）に数えた品目 = 在庫マスター K「最終棚卸日」が7日以内の品目
+ * @return {{counted: Array<{name,count,unit}>, countedThisWeek: boolean, total: number} | null}
  */
 function readInventoryStatus_() {
   const id = getInventorySpreadsheetId_();
   if (!id) return null;
   const ss = SpreadsheetApp.openById(id);
   const master = ss.getSheetByName('在庫マスター');
-  const hist = ss.getSheetByName('棚卸履歴');
   if (!master) return null;
 
   const rows = master.getLastRow() > 1 ? master.getRange(2, 1, master.getLastRow() - 1, 13).getValues() : [];
-  const low = [];
+  const since = Date.now() - 7 * 24 * 3600 * 1000;
+  const counted = [];
   let total = 0;
   rows.forEach(function (r) {
     const active = r[12] === true || String(r[12]).toUpperCase() === 'TRUE';
     if (!r[0] || !active) return;
     total++;
     const count = r[8];      // I 最新在庫（式）
-    const line = Number(r[7]); // H 少ないライン
     if (count === '' || count === null) return;
-    if (Number(count) <= line) low.push({ name: String(r[3]), count: Number(count), unit: String(r[6]), line: line });
+    const t = invParseTime_(r[10]); // K 最終棚卸日（式）
+    if (isNaN(t) || t < since) return;
+    counted.push({ name: String(r[3]), count: Number(count), unit: String(r[6]) });
   });
+  return { counted: counted, countedThisWeek: counted.length > 0, total: total };
+}
 
-  // 今週（直近7日以内）に棚卸し記録があるか
-  let countedThisWeek = false;
-  if (hist && hist.getLastRow() > 1) {
-    const dates = hist.getRange(2, 1, hist.getLastRow() - 1, 1).getValues();
-    const since = Date.now() - 7 * 24 * 3600 * 1000;
-    countedThisWeek = dates.some(function (d) {
-      const t = d[0] instanceof Date ? d[0].getTime() : new Date(String(d[0]).replace(' ', 'T')).getTime();
-      return !isNaN(t) && t >= since;
-    });
-  }
-  return { low: low, countedThisWeek: countedThisWeek, total: total };
+/** 最終棚卸日（Date か「yyyy-MM-dd HH:mm」＝プノンペン時刻の文字）を時刻の数に */
+function invParseTime_(v) {
+  if (v instanceof Date) return v.getTime();
+  const m = String(v || '').trim().match(/^(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}):(\d{2}))?/);
+  if (!m) return NaN;
+  const hh = m[2] ? ('0' + m[2]).slice(-2) : '00';
+  return new Date(m[1] + 'T' + hh + ':' + (m[3] || '00') + ':00+07:00').getTime();
 }
 
 /**
@@ -79,15 +79,11 @@ function buildInventorySection_(ppToday) {
     const st = readInventoryStatus_();
     if (!st) return '';
     let text = '📦 <b>在庫（金曜の棚卸し）</b>';
-    if (!st.countedThisWeek) text += '\n⚠️ 今週の棚卸しがまだです（Run Kosal に確認）';
-    if (st.low.length) {
-      text += '\n🔴 少ない品目 ' + st.low.length + '件 → 補充の手配を';
-      st.low.forEach(function (x) {
-        text += '\n・' + invEscapeHtml_(x.name) + '：' + x.count + x.unit + '（ライン ' + x.line + '）';
-      });
-    } else if (st.countedThisWeek) {
-      text += '\n🟢 少ない品目はありません（' + st.total + '品目）';
-    }
+    if (!st.countedThisWeek) return text + '\n⚠️ 今週の棚卸しがまだです（Run Kosal に確認）';
+    text += '\n数えた: ' + st.counted.length + ' / ' + st.total + ' 品目';
+    st.counted.forEach(function (x) {
+      text += '\n・' + invEscapeHtml_(x.name) + '：' + x.count + invEscapeHtml_(x.unit);
+    });
     return text;
   } catch (e) {
     Logger.log('⚠️ 在庫セクション生成失敗(日報は継続): ' + e);

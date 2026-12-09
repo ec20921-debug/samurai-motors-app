@@ -70,7 +70,9 @@ function makeCtx(opts) {
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) }
   };
   vm.createContext(ctx);
+  if (opts.topic) props.ADMIN_INVENTORY_THREAD_ID = opts.topic;
   vm.runInContext(fs.readFileSync(path.join(OPS, 'FieldInventory.gs'), 'utf8'), ctx, { filename: 'FieldInventory.gs' });
+  vm.runInContext(fs.readFileSync(path.join(OPS, 'InventoryTopic.gs'), 'utf8'), ctx, { filename: 'InventoryTopic.gs' });
   return { ctx, sent, sheets, props };
 }
 
@@ -91,8 +93,8 @@ test('一覧: スタッフでない人・在庫GSSが未設定なら断る', () 
   assert.equal(makeCtx({ noSheet: true }).ctx.inventoryList_('861').error, 'INVENTORY_NOT_CONFIGURED');
 });
 
-test('送信: 1品目1行で棚卸履歴に入り、client_id 列が足される。少ない物は管理グループに', () => {
-  const { ctx, sent, sheets } = makeCtx();
+test('送信: 1品目1行で棚卸履歴に入り、client_id 列が足される。通知は数だけを在庫トピックへ', () => {
+  const { ctx, sent, sheets } = makeCtx({ topic: '321' });
   const r = ctx.inventorySubmit_('861', { counts: [{ id: 'INV-013', count: 35 }, { id: 'INV-021', count: 1 }] }, CID);
   assert.equal(r.ok, true);
   assert.equal(r.saved, 2);
@@ -103,9 +105,55 @@ test('送信: 1品目1行で棚卸履歴に入り、client_id 列が足される
   assert.equal(h[2][3], 1);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].chatId, '-100');
+  assert.equal(sent[0].o.message_thread_id, 321);
+  assert.equal(sent[0].text, '📦 <b>棚卸し</b>（2026-12-11 16:05・ロン）\n数えた: 2 / 2 品目\n・耐水ペーパー #1000：35枚\n・研磨スポンジ：1個');
+  assert.doesNotMatch(sent[0].text, /少ない|補充|ライン|🔴|🟢/);
+});
+
+test('送信: 在庫トピックが未設定の間だけ日報トピックへ（通知を落とさない）', () => {
+  const { ctx, sent } = makeCtx();
+  ctx.inventorySubmit_('861', { counts: [{ id: 'INV-013', count: 35 }] }, CID);
   assert.equal(sent[0].o.message_thread_id, 77);
-  assert.match(sent[0].text, /数えた: 2 \/ 2 品目/);
-  assert.match(sent[0].text, /研磨スポンジ：1個（ライン 2）/);
+});
+
+function topicCtx(opts, reply) {
+  const c = makeCtx(opts);
+  c.calls = [];
+  c.ctx.callTelegramApi = (bot, method, payload) => { c.calls.push({ method, payload }); return reply(method, payload); };
+  return c;
+}
+
+test('トピック: 番号が無ければ「📦 在庫」を作って番号を保存する', () => {
+  const c = topicCtx({}, () => ({ ok: true, result: { message_thread_id: 4242, name: '📦 在庫' } }));
+  const r = c.ctx.setupInventoryTopic();
+  assert.equal(r.status, 'created');
+  assert.equal(c.calls[0].method, 'createForumTopic');
+  assert.equal(c.calls[0].payload.name, '📦 在庫');
+  assert.equal(c.calls[0].payload.chat_id, '-100');
+  assert.equal(c.props.ADMIN_INVENTORY_THREAD_ID, '4242');
+});
+
+test('トピック: 番号がもうあれば作らずに確かめて使う（名前が同じ＝TOPIC_NOT_MODIFIED も OK）', () => {
+  const c = topicCtx({ topic: '555' }, () => ({ ok: false, description: 'Bad Request: TOPIC_NOT_MODIFIED' }));
+  const r = c.ctx.setupInventoryTopic();
+  assert.equal(r.status, 'existing');
+  assert.equal(r.threadId, 555);
+  assert.deepEqual(c.calls.map((x) => x.method), ['editForumTopic']);
+});
+
+test('トピック: 権限が無いときは作らずに、そう返すだけ（番号も保存しない）', () => {
+  const c = topicCtx({}, () => ({ ok: false, description: 'Bad Request: not enough rights to create a topic' }));
+  const r = c.ctx.setupInventoryTopic();
+  assert.equal(r.status, 'no_rights');
+  assert.match(r.message, /権限/);
+  assert.equal(c.props.ADMIN_INVENTORY_THREAD_ID, undefined);
+});
+
+test('トピック: 保存した番号のトピックが無いときは新しく作らない', () => {
+  const c = topicCtx({ topic: '9' }, () => ({ ok: false, description: 'Bad Request: message thread not found' }));
+  const r = c.ctx.setupInventoryTopic();
+  assert.equal(r.status, 'not_found');
+  assert.deepEqual(c.calls.map((x) => x.method), ['editForumTopic']);
 });
 
 test('送信: 同じ client_id の送り直しは1回だけ登録', () => {
