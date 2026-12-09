@@ -66,18 +66,18 @@ function osoujiDutySheet_() {
     // 番号を「1月2日」のように勝手に変換させない
     sheet.getRange(2, 1, 200, 6).setNumberFormat('@');
     sheet.getRange(2, 1, OSJ_SEED_PLACES_.length, 7).setValues(OSJ_SEED_PLACES_);
-    // 当番に入る人：名簿の現場スタッフ（管理者は並べない）。今はティヌンさんだけチェック（2026-12-09 Daisuke）
+    // 当番に入る人：名簿の現場スタッフ（管理者は並べない）。今はティムンさんだけチェック（2026-12-09 Daisuke）
     const staff = getActiveStaff().filter(function (s) { return s.role !== 'admin' && s.staffId; });
     if (staff.length) {
       sheet.getRange(2, 9, staff.length, 3).setValues(staff.map(function (s) {
         const name = s.nameEn || s.nameJp || s.staffId;
-        return [s.staffId, name, /tinun|ティヌン/i.test(String(s.nameEn) + ' ' + String(s.nameJp))];
+        return [s.staffId, name, /tinun|timun|ティヌン|ティムン/i.test(String(s.nameEn) + ' ' + String(s.nameJp))];
       }));
       try { sheet.getRange(2, 11, Math.max(staff.length, 10), 1).insertCheckboxes(); } catch (e) { /* チェックの形にできなくても TRUE/FALSE で読める */ }
     }
     sheet.getRange(2, 13, 2, 2).setValues([[OSJ_SET_VISIT_, ''], [OSJ_SET_LEAD_, OSJ_LEAD_DEFAULT_]]);
     sheet.getRange(5, 13, 4, 1).setValues([
-      ['種類は「毎日」「順番」「来る前」の3つ。⑤（ティヌンさんの部屋）は本人がやるので表に入れない'],
+      ['種類は「毎日」「順番」「来る前」の3つ。⑤（ティムンさんの部屋）は本人がやるので表に入れない'],
       ['「順番」は表の上から1日1か所ずつ。やらなかった日は、次の日に同じ場所が出る'],
       ['「日本人が来る日」は行を足せば何日でも入れられる（例 2026-12-20）'],
       ['番号はドアに貼った番号に合わせて直してよい（直した場所の順番は最初から数え直す）']]);
