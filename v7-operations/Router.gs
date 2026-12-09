@@ -486,6 +486,10 @@ function doPost(e) {
       case 'portal_today':
         return jsonOut(portalToday_(body));
 
+      // ── 日本側の入口の「タイルの数字」（PortalTiles.gs・2026-12-09）── 入金待ち・売上・予約など。役割に合う分だけ
+      case 'portal_tiles':
+        return jsonOut(portalTiles_(body));
+
       // ── 日本側の入口の「みんなの場所」（PortalLocations.gs・2026-12-07）── 最後に打刻した位置。全部・経営だけ
       case 'portal_locations':
         return jsonOut(portalLocations_(body));
