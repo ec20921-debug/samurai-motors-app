@@ -408,7 +408,7 @@ body.test .bar::before{content:"🧪 TEST";position:absolute;right:12px;top:-30p
 // ═══════════════════════════════════════════════════════════════
 //  設定
 // ═══════════════════════════════════════════════════════════════
-var APP_VERSION = 'field-20261209-103356';   // stamp_build.py が同期時に書き換える
+var APP_VERSION = 'field-20261209-105123';   // stamp_build.py が同期時に書き換える
 var GAS_URL = 'https://script.google.com/macros/s/AKfycbwV8eVN6KJvfMnQLkNmbOqYsjpvQSJTCqk40kfyMFzRjxFItJ8-4VxOV4U9MojLH4U/exec';
 var OLD_APP_URL = '../job-manager.html';
 var OSJ_URL = '../../samurai-osouji/';   // おそうじの画面（同じ置き場）
@@ -1238,7 +1238,7 @@ function renderStock() {
   // 一覧に無い物を会社に知らせる欄（2026-12-09 Daisuke「これが在庫にありません、とか送れるように」）→ 受け口 inventory_request
   html += '<div class="card"><div class="band">✉️ ' + t('stock_req_title') + '</div><div class="body"><div class="item-ex">' + t('stock_req_hint') + '</div>' +
     '<textarea class="memo-in" id="invReq" rows="2" maxlength="500" style="width:100%;min-height:72px" placeholder="' + esc(t('stock_req_ph')) + '">' + esc(S.invReq || '') + '</textarea>' +
-    '<button type="button" class="btn ghost" id="invReqSend">📨 ' + t('stock_req_send') + '</button></div></div>';
+    '<button type="button" class="btn ghost" id="invReqSend"' + (S.invReqBusy ? ' disabled' : '') + '>📨 ' + t('stock_req_send') + '</button></div></div>';
   $('main').innerHTML = html;
   bindStrips();
   $('invReq').oninput = function () { S.invReq = this.value; };
@@ -1266,14 +1266,15 @@ function renderStock() {
   var sb = $('invSend'); if (sb) sb.onclick = saveStock;
 }
 function sendStockRequest() {
+  if (S.invReqBusy) return;
   var text = String($('invReq').value || '').trim().substring(0, 500);
   if (!text) { toast('✏️ ' + t('stock_req_need'), 'warn'); $('invReq').focus(); return; }
   var data = { client_id: Outbox.uuid(), chatId: ME.chatId, text: text, at: new Date().toISOString() };
   if (ME.via === 'link') data.k = ME.key; else data._tgInitData = TG.initData;
-  $('invReqSend').disabled = true;
+  S.invReqBusy = true; $('invReqSend').disabled = true;
   Outbox.enqueue('inventory_request', data, { url: OPS_URL }).then(function () {
-    S.invReq = ''; toast('📨 ' + t('stock_req_sent'), 'ok'); renderStock();
-  }).catch(function () { $('invReqSend').disabled = false; idbFail(); });
+    S.invReqBusy = false; S.invReq = ''; toast('📨 ' + t('stock_req_sent'), 'ok'); if (S.tab === 'stock') renderStock();
+  }).catch(function () { S.invReqBusy = false; var b = $('invReqSend'); if (b) b.disabled = false; idbFail(); });
 }
 function saveStock() {
   var v = S.inv, items = v.items || [];
