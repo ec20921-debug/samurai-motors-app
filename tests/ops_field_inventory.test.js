@@ -197,3 +197,34 @@ test('知らせ: 「在庫の要望」に1行（未対応）と管理グルー�
   assert.equal(ctx.inventoryRequest_('999', { text: 'x' }, CID).error, 'STAFF_NOT_FOUND');
   assert.equal(ctx.inventoryRequest_('861', { text: 'x' }, 'bad').error, 'INVALID_CLIENT_ID');
 });
+
+// ---------- 「在庫」トピック（2026-12-09）----------
+test('在庫トピック: 番号があればそこへ。送れなければ日報のトピックへ送り直す', () => {
+  const t = makeCtx();
+  t.props.INVENTORY_TOPIC_ID = '555';
+  let fail = true;
+  t.ctx.sendMessage = (bot, chatId, text, o) => { t.sent.push({ chatId, text, o }); if (fail) { fail = false; return { ok: false }; } return { ok: true }; };
+  t.ctx.inventorySubmit_('861', { counts: [{ id: 'INV-013', count: 35 }] }, CID);
+  assert.equal(t.sent.length, 2);
+  assert.equal(t.sent[0].o.message_thread_id, 555);
+  assert.equal(t.sent[1].o.message_thread_id, 77);
+  // 届けば1通だけ
+  t.sent.length = 0;
+  t.ctx.inventorySubmit_('861', { counts: [{ id: 'INV-013', count: 30 }] }, '11111111-2222-3333-4444-555555555556');
+  assert.equal(t.sent.length, 1);
+  assert.equal(t.sent[0].o.message_thread_id, 555);
+});
+test('在庫トピック: inventoryTopicCreate は1回だけ作って番号を残し、はじめの案内をそこへ送る', () => {
+  const t = makeCtx();
+  const calls = [];
+  t.ctx.Logger = { log: () => {} };
+  t.ctx.callTelegramApi = (bot, method, p) => { calls.push({ method, p }); return { ok: true, result: { message_thread_id: 901 } }; };
+  t.ctx.inventoryTopicCreate();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'createForumTopic');
+  assert.equal(calls[0].p.chat_id, '-100');
+  assert.equal(t.props.INVENTORY_TOPIC_ID, '901');
+  assert.equal(t.sent[0].o.message_thread_id, 901);
+  t.ctx.inventoryTopicCreate();
+  assert.equal(calls.length, 1);
+});

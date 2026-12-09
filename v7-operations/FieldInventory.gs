@@ -185,9 +185,7 @@ function inventoryRequest_(chatId, body, clientId) {
     if (cfg.adminGroupId) {
       var msg = '📦 <b>在庫の一覧に無い物の知らせ</b>（' + when + '・' + invEsc_(staff.nameJp) + '）\n「' + invEsc_(text) + '」' +
         (ja ? '\n（機械の訳：' + invEsc_(ja) + '）' : '') + '\n→ 在庫マスターに足すかどうかを決めてください（記録＝在庫GSS「' + INV_REQUEST_SHEET_ + '」）';
-      var opts = { parse_mode: 'HTML', disable_web_page_preview: true };
-      if (cfg.adminDailyReportThreadId) opts.message_thread_id = Number(cfg.adminDailyReportThreadId);
-      sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, msg, opts);
+      invSendAdmin_(cfg, msg);
     }
   } catch (e) { Logger.log('⚠️ 在庫の要望の通知に失敗（記録は済み）: ' + e); }
   return { ok: true, status: 'ok' };
@@ -213,9 +211,7 @@ function invNotifyAdmin_(staff, when, clean, lows, total) {
   } else {
     text += '\n🟢 少ない品目はありません';
   }
-  var opts = { parse_mode: 'HTML', disable_web_page_preview: true };
-  if (cfg.adminDailyReportThreadId) opts.message_thread_id = Number(cfg.adminDailyReportThreadId);
-  sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, text, opts);
+  invSendAdmin_(cfg, text);
 }
 
 /** 先頭が = + - @ の文字は式にならないよう ' を付ける */
@@ -280,4 +276,41 @@ function maybeSendInventoryReminder_() {
     }
   });
   props.setProperty(INV_REMINDER_PROP_, today + '|' + sentIds.join(','));
+}
+
+// ---------- 管理グループの「在庫」トピック（2026-12-09 Daisuke「まだ管理マスターに在庫タブがないね」）----------
+// 棚卸しの知らせ・一覧に無い物の知らせを「📦 在庫」トピックへ。トピックが無い・送れない時は、今までどおり日報のトピックへ。
+var INV_TOPIC_PROP_ = 'INVENTORY_TOPIC_ID';
+var INV_TOPIC_NAME_ = '📦 在庫';
+
+/** 管理グループへ1通（「在庫」トピック → だめなら日報のトピック） */
+function invSendAdmin_(cfg, html) {
+  var opt = function (thread) { var o = { parse_mode: 'HTML', disable_web_page_preview: true }; if (thread) o.message_thread_id = Number(thread); return o; };
+  var inv = String(PropertiesService.getScriptProperties().getProperty(INV_TOPIC_PROP_) || '').trim();
+  var daily = String((cfg && cfg.adminDailyReportThreadId) || '');
+  if (/^\d+$/.test(inv)) {
+    var res = sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, html, opt(inv));
+    if (res && res.ok) return res;
+    Logger.log('⚠️ 「在庫」トピックへ送れませんでした（トピックが消えた・閉じた可能性）→ 日報のトピックへ送り直します');
+  }
+  return sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, html, opt(daily));
+}
+
+/** GAS エディタで1回だけ実行：管理グループに「📦 在庫」トピックを作り、番号を Script Property に入れて、はじめの案内を送る */
+function inventoryTopicCreate() {
+  var props = PropertiesService.getScriptProperties();
+  var have = String(props.getProperty(INV_TOPIC_PROP_) || '').trim();
+  if (/^\d+$/.test(have)) { Logger.log('📦 「在庫」トピックは、もうあります（もう一度は作りません）'); return; }
+  var cfg = getConfig();
+  if (!cfg.adminGroupId) { Logger.log('❌ 管理グループが設定されていません'); return; }
+  var res = callTelegramApi(BOT_TYPE.INTERNAL, 'createForumTopic', { chat_id: cfg.adminGroupId, name: INV_TOPIC_NAME_ });
+  var id = res && res.ok && res.result ? res.result.message_thread_id : null;
+  if (!id) { Logger.log('❌ トピックを作れませんでした。勤務Bot に「トピックの管理」の権限が無い可能性があります'); return; }
+  props.setProperty(INV_TOPIC_PROP_, String(id));
+  var hello = '📦 <b>在庫</b>\n\nここに、現場アプリの「在庫」タブの知らせが届きます。\n'
+    + '・棚卸し（毎週金曜に数える）の結果。少ない品目には 🔴 と補充の手配が付きます。\n'
+    + '・スタッフが送った「一覧に無い物」の知らせ（在庫マスターに足すかを決める）。\n'
+    + '記録は在庫GSSの「' + INV_HISTORY_SHEET_ + '」「' + INV_REQUEST_SHEET_ + '」です。';
+  var sent = sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, hello, { parse_mode: 'HTML', message_thread_id: Number(id) });
+  Logger.log('📦 「在庫」トピックを作りました' + (sent && sent.ok ? '（はじめの案内も送りました）' : '（はじめの案内は送れませんでした）'));
 }
