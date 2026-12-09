@@ -467,6 +467,10 @@ function doPost(e) {
       case 'portal_today':
         return jsonOut(portalToday_(body));
 
+      // ── 名鑑の「在庫」画面（PortalToday.gs・2026-12-09）── 洗車用品の在庫。日本側の全員（全部・経営・メンバー）
+      case 'portal_inventory':
+        return jsonOut(portalInventory_(body));
+
       // ── 日本側の入口の「みんなの場所」（PortalLocations.gs・2026-12-07）── 最後に打刻した位置。全部・経営だけ
       case 'portal_locations':
         return jsonOut(portalLocations_(body));

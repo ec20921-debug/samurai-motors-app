@@ -69,6 +69,41 @@ function readInventoryStatus_() {
 }
 
 /**
+ * 在庫の全品目（スタッフ名鑑の「在庫」画面用・2026-12-09 Daisuke「在庫のボタンほしいな」）
+ * 少ない品目を上に、あとは品名の順。数えていない品目（最新在庫が空）は count=null
+ * @return {{items:Array<{id,name,count,unit,line,low,counted}>, lastCounted:string, countedThisWeek:boolean}|null}
+ */
+function readInventoryItems_() {
+  const id = getInventorySpreadsheetId_();
+  if (!id) return null;
+  const ss = SpreadsheetApp.openById(id);
+  const master = ss.getSheetByName('在庫マスター');
+  if (!master) return null;
+  const tz = ss.getSpreadsheetTimeZone() || 'Asia/Phnom_Penh';
+  const ymd = function (v) {
+    if (v instanceof Date) return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
+    return String(v || '').trim().substring(0, 10).replace(/\//g, '-');
+  };
+  const rows = master.getLastRow() > 1 ? master.getRange(2, 1, master.getLastRow() - 1, 13).getValues() : [];
+  const items = [];
+  let lastCounted = '';
+  rows.forEach(function (r) {
+    const active = r[12] === true || String(r[12]).toUpperCase() === 'TRUE';
+    if (!r[0] || !active) return;
+    const raw = r[8];   // I 最新在庫（式）
+    const count = (raw === '' || raw === null || isNaN(Number(raw))) ? null : Number(raw);
+    const line = Number(r[7]) || 0;   // H 少ないライン
+    const counted = ymd(r[10]);       // K 最終棚卸日（式）
+    if (counted && counted > lastCounted) lastCounted = counted;
+    items.push({ id: String(r[0]).substring(0, 40), name: String(r[3] || '').substring(0, 80), count: count,
+      unit: String(r[6] || '').substring(0, 20), line: line, low: count !== null && count <= line, counted: counted });
+  });
+  items.sort(function (a, b) { return (b.low - a.low) || a.name.localeCompare(b.name, 'ja'); });
+  const st = readInventoryStatus_();
+  return { items: items, lastCounted: lastCounted, countedThisWeek: !!(st && st.countedThisWeek) };
+}
+
+/**
  * 日報に載せる在庫セクション（金曜のみ）。該当なし・失敗時は ''。
  * @param {string} ppToday プノンペン日付 yyyy-MM-dd
  */

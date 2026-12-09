@@ -99,3 +99,60 @@ test('通信の失敗はキャッシュしない（次にもう一度確かめ�
   assert.deepEqual(r.cards[0].lines, ['読めませんでした']);
   assert.equal(r.cards.length, 4);
 });
+
+// ---------- 2026-12-09: 入金待ち・在庫（入口のいちばん上の「対応が必要」） ----------
+function withAlerts(opts) {
+  const m = makeCtx(opts);
+  const c = m.ctx;
+  c.paymentWaitMd_ = (s) => { const x = String(s || '').match(/^\d{4}-(\d{2})-(\d{2})/); return x ? Number(x[1]) + '/' + Number(x[2]) : ''; };
+  c.paymentWaitUsd_ = (n) => String(Math.round(n)) + '$';
+  c.readPaymentWaitData_ = () => ({ groups: (opts && opts.groups) || [
+    { name: 'LUXE Auto', count: 3, amount: 30, from: '2026-12-03', to: '2026-12-08' },
+    { name: '個人のお客様（Bot 予約）', count: 1, amount: 15, from: '2026-12-07', to: '2026-12-07' }
+  ], memos: [], tz: 'Asia/Phnom_Penh' });
+  c.readInventoryStatus_ = () => ((opts && opts.inv) || { low: [{ name: 'マイクロファイバー', count: 2, unit: '枚', line: 5 }], countedThisWeek: true, total: 12 });
+  c.readInventoryItems_ = () => ({ items: [{ id: 'INV-001', name: 'マイクロファイバー', count: 2, unit: '枚', line: 5, low: true, counted: '2026-12-05' }], lastCounted: '2026-12-05', countedThisWeek: true });
+  return m;
+}
+
+test('入金待ちは全部・経営だけ赤で出る／メンバーには出ない（在庫は全員）', () => {
+  const a = plain(withAlerts({ role: 'admin' }).ctx.portalToday_({ token: TOKEN, apikey: APIKEY }));
+  assert.deepEqual(a.alerts.map((x) => x.key), ['payment', 'inventory']);
+  assert.equal(a.alerts[0].tone, 'alert');
+  assert.equal(a.alerts[0].summary, '4台・45$');
+  assert.deepEqual(a.alerts[0].lines, ['LUXE Auto　3台・30$（12/3〜12/8）', '個人のお客様（Bot 予約）　1台・15$（12/7）']);
+  assert.equal(a.alerts[1].tone, 'alert');
+  assert.equal(a.alerts[1].summary, '少ない 1品目');
+  assert.equal(a.alerts[1].href, '#/inventory');
+  const m = plain(withAlerts({ role: 'member' }).ctx.portalToday_({ token: TOKEN, apikey: APIKEY }));
+  assert.deepEqual(m.alerts.map((x) => x.key), ['inventory']);
+  assert.ok(!JSON.stringify(m).includes('LUXE'));
+});
+
+test('入金待ちゼロ → ok・在庫が足りて数えてある → ok／まだ数えていない → warn', () => {
+  const r = plain(withAlerts({ groups: [], inv: { low: [], countedThisWeek: true, total: 12 } }).ctx.portalToday_({ token: TOKEN, apikey: APIKEY }));
+  assert.deepEqual(r.alerts.map((x) => [x.tone, x.summary]), [['ok', 'なし'], ['ok', '少ない品目なし']]);
+  const w = plain(withAlerts({ groups: [], inv: { low: [], countedThisWeek: false, total: 12 } }).ctx.portalToday_({ token: TOKEN, apikey: APIKEY }));
+  assert.deepEqual(w.alerts[1].tone, 'warn');
+});
+
+test('入金待ち・在庫が読めなくても入口全体は返す（読めませんでした）', () => {
+  const m = withAlerts();
+  m.ctx.readPaymentWaitData_ = () => { throw new Error('sheet down'); };
+  m.ctx.readInventoryStatus_ = () => { throw new Error('sheet down'); };
+  const r = plain(m.ctx.portalToday_({ token: TOKEN, apikey: APIKEY }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.alerts.map((x) => [x.key, x.tone, x.summary]), [['payment', 'warn', '読めませんでした'], ['inventory', 'warn', '読めませんでした']]);
+  assert.equal(r.cards.length, 4);
+});
+
+test('在庫の画面: 日本側の全員に返す／現場スタッフ・無効な通行証には返さない', () => {
+  for (const role of ['admin', 'exec', 'member']) {
+    const r = plain(withAlerts({ role }).ctx.portalInventory_({ token: TOKEN, apikey: APIKEY }));
+    assert.equal(r.ok, true);
+    assert.equal(r.items[0].name, 'マイクロファイバー');
+    assert.equal(r.items[0].low, true);
+  }
+  assert.deepEqual(plain(withAlerts({ role: 'staff' }).ctx.portalInventory_({ token: TOKEN, apikey: APIKEY })), { ok: false, error: 'FORBIDDEN' });
+  assert.deepEqual(plain(withAlerts({ status: 401 }).ctx.portalInventory_({ token: TOKEN, apikey: APIKEY })), { ok: false, error: 'FORBIDDEN' });
+});
