@@ -117,7 +117,7 @@ function hmacHex_(message, keyBytes) {
  */
 function auditTelegramAuth_(action, claimedChatId, initData) {
   try {
-    if (!action || action === 'ping' || action === 'auth_audit' || action === 'training_log' || action === 'training_app') return;   // training_log は Telegram の外（教育アプリ）からの送信＝数えない（2026-11-30）
+    if (!action || action === 'ping' || action === 'auth_audit' || action === 'training_log' || action === 'training_app' || action === 'study_done') return;   // training_log は Telegram の外（教育アプリ）からの送信＝数えない（2026-11-30）
     var v = verifyTelegramInitData_(initData);
 
     var category;

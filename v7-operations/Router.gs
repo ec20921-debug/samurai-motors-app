@@ -509,6 +509,9 @@ function doPost(e) {
       // 教育アプリの本体（TrainingLog.gs・2026-11-30）：鍵が合った人にだけ、非公開の Drive のファイルを返す
       case 'training_app':
         return jsonOut(trainingApp_(body));
+      // 日本語アプリの「今日はここまで」（StudyDone.gs・2026-12-09）：受け取るのはスタッフID だけ。中身は記録のシートから読んで「学習」トピックへ
+      case 'study_done':
+        return jsonOut(studyDone_(body));
 
       case 'osouji_photo':
         return jsonOut(osoujiPhoto_(body));
