@@ -1333,6 +1333,8 @@ function bindHomeExtras() {
 
 function renderHome() {
   var list = allToday(), html = stripsHtml();
+  // 2026-12-10: まだ出勤していない時は、最初の画面の上で知らせる（押すと出退勤タブへ。出勤ボタンは2つ目のタブにしか無い。仮想スタッフのテスト 順位6）
+  if (canPunch() && !S.att.clockIn) html += '<div class="strip info"><div class="grow">🕘 ' + t('st_not_yet') + '</div><button type="button" id="goAtt">' + t('punch_in') + ' ›</button></div>';
   if (!canPunch()) html += punchHtml() || '';   // 専用リンクなし・鍵ちがい・未登録（2026-11-20: 出退勤タブにしか出ていなかった）
   if (S.load === 'loading' && !list.length) html += '<div class="card"><div class="body note">⏳ ' + t('loading') + '</div></div>';
   html += sjHomeHtml();   // お店の仕事（2026-10-27）
@@ -1383,6 +1385,7 @@ function renderHome() {
   setTimeout(maybeAutoUpdate, 800);   // 作業を終えて TOP に戻った時、新しい版が届いていれば切り替える（2026-11-01）
   bindStrips();
   bindHomeExtras();
+  var ga = $('goAtt'); if (ga) ga.onclick = function () { S.tab = 'att'; S.view = 'home'; render(); window.scrollTo(0, 0); };
   document.querySelectorAll('[data-open]').forEach(function (b) { b.onclick = function () { openItem(b.getAttribute('data-open')); }; });
   document.querySelectorAll('[data-map]').forEach(function (b) { b.onclick = function () { openUrl(mapUrl(b.getAttribute('data-map'))); }; });
   document.querySelectorAll('[data-bk]').forEach(function (r) {
