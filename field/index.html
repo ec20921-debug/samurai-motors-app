@@ -142,6 +142,10 @@ main.flow{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .tab[aria-selected="true"]{color:var(--blue);background:var(--blue-bg)}
 .tab[aria-selected="true"]::before{content:"";position:absolute;top:0;left:22%;right:22%;height:3px;border-radius:0 0 3px 3px;background:var(--blue)}
 main.tabbed{padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}
+/* 2026-12-10: 経費の「保存」を下のタブのすぐ上に張りつける（.card の overflow:hidden だと張りつかないので、このカードだけ外す） */
+.card.expcard{overflow:visible}
+.card.expcard>.band{border-radius:var(--r) var(--r) 0 0}
+#expSave{position:sticky;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:5;box-shadow:0 4px 14px rgba(20,25,34,.18)}
 /* ── 経費（試作と同じ） ── */
 .receipt{position:relative;aspect-ratio:16/9;border-radius:14px;border:2px dashed #b8c2cf;background:#f7f9fb;display:grid;place-items:center;align-content:center;gap:6px;color:var(--sub);font-weight:700;overflow:hidden}
 .receipt img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -1067,7 +1071,7 @@ function renderExpense() {
   var html = stripsHtml();
   if (!canPunch()) { $('main').innerHTML = html + punchHtml(); bindStrips(); return; }
   var e = S.exp, it = expItemOf(e.item);
-  html += '<div class="card"><div class="band">🧾 ' + t('tab_expense') + '</div><div class="body">' +
+  html += '<div class="card expcard"><div class="band">🧾 ' + t('tab_expense') + '</div><div class="body">' +
     '<div class="receipt ' + (e.img ? 'has' : '') + '">' + (e.img ? '<img src="' + e.img + '" alt="">' : '<span class="ic">🧾</span><span>' + t('exp_receipt') + '</span>') +
       '<input type="file" accept="image/*" capture="environment" id="rcpt"></div>' +
     '<div class="big-amt"><input type="number" inputmode="decimal" step="any" min="0" id="expAmt" placeholder="0" value="' + esc(e.amt) + '"><span>' + CUR_SYM[e.cur] + '</span></div>' +
@@ -1558,7 +1562,7 @@ function custLinkHtml(c, big) {
   return '<div class="card"><div class="band">📲 ' + t('qr_card') + '</div><div class="body">' +
     '<button type="button" class="btn ' + (big && !c.qrShown ? 'gold' : 'sm ghost') + '" id="qrOpen">' + (c.qrShown ? '✓ ' + t('qr_again') : '📷 ' + t('qr_btn_photo')) + '<small>' + t('qr_btn_s') + '</small></button>' +
     (big ? '<div class="note"><b>ℹ️ ' + t('qr_not_pay') + '</b></div>' : '') +   // 2026-12-10: 支払いの画面のいちばん上にあるので、支払いの QR と取りちがえないように（仮想スタッフのテスト 順位10）
-    '<div class="note">' + t('qr_staff') + '</div></div></div>';
+    (big ? '' : '<div class="note">' + t('qr_staff') + '</div>') + '</div></div>';   // 2026-12-10: 支払いの画面では長い説明を出さない（QR を開いた画面にも同じ説明がある）。小さい画面で金額が隠れていた
 }
 function openQr(c) {
   var ov = $('qrOv'), j = c.job, link = 'https://t.me/' + BOT_USERNAME + '?start=link_' + j.linkToken;
@@ -1672,7 +1676,8 @@ function renderJob() {
       if (c.pay && c.pay !== 'aba' && c.pay !== 'free') c.pay = '';
       if (c.src === 'shop') { c.src = ''; c.shop = ''; }
     }
-    html += '<div class="card"><div class="band">✅ ' + t('svc_done_q') + '</div><div class="body"><div class="svc">' +
+    // 2026-12-10: 「やったサービス」は支払いの下へ（iPhone SE で金額と払い方が最初の画面に入らなかった・仮想スタッフのテスト 順位8）。押しても金額は変わらない
+    var svcHtml = '<div class="card"><div class="band">✅ ' + t('svc_done_q') + '</div><div class="body"><div class="svc">' +
       Object.keys(c.svc).map(function (k) { var s = c.svc[k]; return '<button type="button" class="s ' + (s.skip ? 'skip' : 'done') + '" data-tog="' + k + '"><span class="n"><span class="latin">' + menuLabelH(k) + '</span><small>' + t(menuTk(k)) + '</small></span><span class="t num">' + (s.skip ? '—' : '✓ ' + fmtDur(svcSec(s))) + '</span></button>'; }).join('') +
       '</div><div class="note">⏱ ' + t('work_time') + ': <b class="num">' + fmtDur(dur) + '</b>' + (pauseSec(c) >= 60 ? ' · ⏸ ' + t('paused_total') + ': <b class="num">' + fmtDur(pauseSec(c)) + '</b>' : '') + ' · 📷 <b class="num">' + Object.keys(c.photos).length + '</b> · 🩹 <b class="num">' + c.dmg.length + '</b></div></div></div>';
     html += '<div class="card"><div class="band">💰 ' + t('pay_title') + '</div><div class="body">' +
@@ -1700,7 +1705,7 @@ function renderJob() {
         shops.map(function (sp) { return '<option value="' + esc(sp.id) + '"' + (c.shop === sp.id ? ' selected' : '') + '>' + esc(sp.name) + '</option>'; }).join('') +
         '</select>' + (c.shop ? '' : '<div class="note">' + t(isShopPay(c.pay) ? 'shop_need2' : 'shop_need') + '</div>') + '</div></div>';
     }
-    html += isShopPay(c.pay) ? shopHtml + srcHtml : srcHtml + shopHtml;
+    html += (isShopPay(c.pay) ? shopHtml + srcHtml : srcHtml + shopHtml) + svcHtml;
   }
 
   else if (c.step === 'done') {
