@@ -1910,11 +1910,9 @@ function renderBar() {
       queueStart(c).then(function () { c.startQueued = true; saveDraft(); toast('📥 ' + t('offline_saved'), 'ok'); goStep('work'); })
         .catch(function () { btn.disabled = false; idbFail(); });
     }
-    else if (c.step === 'work') {
-      // 2026-12-10: 赤い「終了」は1回聞く（押すとすぐ作業後の写真へ進み、作業の画面には戻れないため。仮想スタッフのテスト 順位9）
-      if (!window.confirm('■ ' + t('finish_q') + '\n\n→ 📷 ' + t('photo_after'))) { btn.disabled = false; return; }
-      resumeJob(c); setActive(c, null); c.endAt = new Date().toISOString(); goStep('after');
-    }
+    // 2026-12-10: 赤い「終了」は1回聞く（押すとすぐ作業後の写真へ進み、作業の画面には戻れないため。仮想スタッフのテスト 順位9）
+    else if (c.step === 'work' && !window.confirm('■ ' + t('finish_q') + '\n\n→ 📷 ' + t('photo_after'))) { btn.disabled = false; }
+    else if (c.step === 'work') { resumeJob(c); setActive(c, null); c.endAt = new Date().toISOString(); goStep('after'); }
     else if (c.step === 'after') goStep('close');
     else if (c.step === 'close') {
       queueEnd(c).then(function () {
