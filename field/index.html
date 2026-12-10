@@ -941,7 +941,9 @@ function queueStartWith(c, box) {
   p.amount = c.job.bookingId ? (c.job.amount || '') : '';
   p.startTime = c.startAt; p.beforePhotos = photos;
   p.v2 = { checks: c.checks, no_damage: !c.dmg.length && !!c.noDamage, photo_slots: slots,
-           damage: c.dmg.map(function (d, i) { return { x: d.x, y: d.y, memo: d.memo || '', photo: d.img ? 'D' + (i + 1) : '' }; }),
+           damage: c.dmg.map(function (d, i) { return { x: d.x, y: d.y, memo: d.memo || '', photo: d.img ? 'D' + (i + 1) : '',
+             id: d.id || '', at: d.at || '', photo_at: d.img ? (d.photoAt || '') : '', photo_cid: d.img ? (d.pcid || '') : '' }; }),
+           car_map: 'top_v1',   // 傷の絵の版（CAR_TOP・左が前）。サーバーは傷1か所1行を「傷の記録」タブに残す（2026-12-10・v7/DamageLog.gs）
            shop_id: (c.shopAtStart && !c.job.bookingId) ? (c.shop || '') : '',   // 始める前に選んだ店（2026-10-25）
            residence_id: !c.job.bookingId ? (c.job.resId || '') : '',   // 始める前に選んだレジデンス等（Before をその提携先グループへ・2026-10-31）
            residence_who: !c.job.bookingId ? (c.job.resWho || '') : '',   // 住人 resident / スタッフ staff
@@ -1796,9 +1798,9 @@ function bindJob() {
   var c = S.cur;
   var dm = $('dmap'); if (dm) dm.onclick = function (e) {
     var r = dm.getBoundingClientRect(); var x = Math.round((e.clientX - r.left) / r.width * 100), y = Math.round((e.clientY - r.top) / r.height * 100);
-    if (x < 8 || x > 92 || y < 8 || y > 92) return; c.dmg.push({ x: x, y: y, img: '', memo: '' }); c.noDamage = false; saveDraft(); renderJob();
+    if (x < 8 || x > 92 || y < 8 || y > 92) return; c.dmg.push({ id: Outbox.uuid().slice(0, 8), at: new Date().toISOString(), x: x, y: y, img: '', memo: '' }); c.noDamage = false; saveDraft(); renderJob();
   };
-  document.querySelectorAll('[data-dmgph]').forEach(function (inp) { inp.onchange = function () { if (!inp.files[0]) return; readShrunk(inp.files[0], function (u) { var d = c.dmg[+inp.getAttribute('data-dmgph')]; if (!d) return; d.img = u; preQueue(c, 'before', 'D', d, 'pcid', u); saveDraft(); renderJob(); }, JOB_PHOTO_MAX, JOB_PHOTO_Q); }; });
+  document.querySelectorAll('[data-dmgph]').forEach(function (inp) { inp.onchange = function () { if (!inp.files[0]) return; readShrunk(inp.files[0], function (u) { var d = c.dmg[+inp.getAttribute('data-dmgph')]; if (!d) return; d.img = u; d.photoAt = new Date().toISOString(); preQueue(c, 'before', 'D', d, 'pcid', u); saveDraft(); renderJob(); }, JOB_PHOTO_MAX, JOB_PHOTO_Q); }; });
   document.querySelectorAll('[data-dmgmemo]').forEach(function (inp) { inp.oninput = function () { c.dmg[+inp.getAttribute('data-dmgmemo')].memo = inp.value; saveDraft(); }; });
   document.querySelectorAll('[data-dmgdel]').forEach(function (b) { b.onclick = function () { c.dmg.splice(+b.getAttribute('data-dmgdel'), 1); saveDraft(); renderJob(); }; });
   var dn = $('dmgNone'); if (dn) dn.onclick = function () { c.noDamage = !c.noDamage; saveDraft(); renderJob(); };

@@ -71,7 +71,7 @@ function apiJobPhotoV2(body) {
 
   // 開始・終了がもう配り終わった後に届いた写真（端末が late を付ける）: 作業記録に足して、管理グループに1行知らせる
   if (body.late) {
-    try { jobPhotoLate_(jcid, phase, slot, file); } catch (eLate) { Logger.log('⚠️ apiJobPhotoV2: 遅れた写真の記録に失敗 ' + eLate); }
+    try { jobPhotoLate_(jcid, phase, slot, file, cid); } catch (eLate) { Logger.log('⚠️ apiJobPhotoV2: 遅れた写真の記録に失敗 ' + eLate); }
   }
   return jobEcho_({ status: 'ok', file_id: fileId }, body);
 }
@@ -84,7 +84,7 @@ function jobPhotoLooksImage_(bytes) {
 }
 
 /** 配信の後に届いた写真を作業記録の写真URLに足し、管理グループ（一般）に知らせる */
-function jobPhotoLate_(jcid, phase, slot, file) {
+function jobPhotoLate_(jcid, phase, slot, file, photoCid) {
   var row = findRow(SHEET_NAMES.JOBS, 'client_id', jcid);
   if (!row) return;
   var col = phase === 'before' ? 'Before写真URL' : 'After写真URL';
@@ -94,6 +94,8 @@ function jobPhotoLate_(jcid, phase, slot, file) {
     var upd = {}; upd[col] = prev ? prev + '\n' + url : url;
     updateRow(SHEET_NAMES.JOBS, row.rowIndex, upd);
   }
+  // 傷の写真なら「傷の記録」の同じ行にも入れる（写真の送信IDで結ぶ・DamageLog.gs・2026-12-10）
+  if (phase === 'before' && slot === 'D' && typeof damageLogLatePhoto_ === 'function') damageLogLatePhoto_(jcid, photoCid, url);
   sendMessage(BOT_TYPE.BOOKING, getConfig().adminGroupId,
     '📷 遅れて届いた写真（' + (phase === 'before' ? '作業前' : '作業後') + '・' + slot + '）\n' +
     '🆔 ' + String(row.data['ジョブID'] || '') + '\n' +
