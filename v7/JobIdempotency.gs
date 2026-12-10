@@ -250,6 +250,8 @@ function apiJobStartV2(body) {
     try { updateRow(SHEET_NAMES.JOBS, row.rowIndex, { '開始配信日時': new Date() }); } catch (e2) {
       Logger.log('⚠️ 開始配信日時の記録失敗: ' + e2);
     }
+    // 傷1か所ごとの行（DamageLog.gs・2026-12-10）。失敗しても配信の結果は変えない
+    if (typeof damageLogAfterStart_ === 'function') damageLogAfterStart_(cid, preStart);
   }
   cache.remove('jobdeliv:start:' + cid);
   res = res || { status: 'error', message: 'unknown' };
