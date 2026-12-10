@@ -73,6 +73,7 @@ main.flow{padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))}
 .strip{border-radius:12px;padding:12px 14px;font-size:15px;font-weight:700;display:flex;align-items:center;gap:10px}
 .strip .grow{flex:1;min-width:0}
 .strip button{flex:none;border-radius:10px;padding:8px 12px;font-weight:700;font-size:14px;background:#fff;border:1.5px solid currentColor}
+#goAtt{min-height:44px;padding:10px 16px;font-size:16px}
 .strip.warn{background:var(--amber-bg);color:var(--amber)}
 .strip.err{background:var(--red-bg);color:var(--red)}
 .strip.info{background:var(--blue-bg);color:var(--blue)}
@@ -1841,6 +1842,12 @@ function advanceShot() {
   if (next < 0) next = Math.min(c.shotIdx + 1, shots.length - 1);
   c.shotIdx = next; saveDraft(); renderJob(); window.scrollTo(0, 0);
 }
+function payOffAsk(c) {
+  if (c.pay === 'free' || isShopPay(c.pay)) return false;   // 無料と、お店が払う（金額はお店の決まりで自動）は聞かない
+  var a = Number(c.amount) || 0, g = listPriceOf(c);
+  if (!sjOff(a, g)) return false;
+  return !window.confirm(t('sj_off_q', { v: a, g: g }));
+}
 function goStep(s) { S.cur.step = s; S.cur.shotIdx = 0; saveDraft(); renderJob(); window.scrollTo(0, 0); }
 
 // 押せないボタンを押した時に、理由を1行出す（2026-12-10 仮想スタッフのテスト 順位5）
@@ -1915,6 +1922,8 @@ function renderBar() {
     else if (c.step === 'work' && !window.confirm('■ ' + t('finish_q') + '\n\n→ 📷 ' + t('photo_after'))) { btn.disabled = false; bnSince = 0; }
     else if (c.step === 'work') { resumeJob(c); setActive(c, null); c.endAt = new Date().toISOString(); goStep('after'); }
     else if (c.step === 'after') goStep('close');
+    // 2026-12-10: 金額が定価から大きく外れた時（半分未満・1.5倍より上）は、保存の前に1回聞く。お店の仕事と同じ決まり・文も同じ（仮想スタッフのテスト 支払い：85$ の予約に 850$ と打っても通っていた）
+    else if (c.step === 'close' && payOffAsk(c)) { btn.disabled = false; bnSince = 0; }
     else if (c.step === 'close') {
       queueEnd(c).then(function () {
         S.done[j.id] = { pay: c.pay, amountDone: c.pay === 'free' ? 0 : (Number(c.amount) || 0), menuDone: Object.keys(c.svc).filter(function (k) { return !c.svc[k].skip; }), test: !!c.test };
