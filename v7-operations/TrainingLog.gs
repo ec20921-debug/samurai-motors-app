@@ -203,7 +203,7 @@ function trainingLog_(body) {
       const rng = sheet.getRange(last + 1, 1, rows.length, TRAINING_REC_HEADERS_.length);
       rng.setNumberFormat('@');     // 日付・番号を勝手に変換させない
       rng.setValues(rows);
-      // 「いまの回」の最初と最後の時刻を残す（さわらなくなって10分で「学習」トピックへ・TrainingDone.gs・2026-12-10）。失敗しても記録は受ける
+      // 「いまの回」の最初と最後の時刻を残す（さわらなくなって20分で「学習」トピックへ・TrainingDone.gs・2026-12-10）。失敗しても記録は受ける
       try { trainingDoneTouch_(no, rows, new Date().getTime()); } catch (e) { Logger.log('⚠️ 教育アプリの回の記録: ' + String(e).substring(0, 120)); }
     } finally {
       lock.releaseLock();

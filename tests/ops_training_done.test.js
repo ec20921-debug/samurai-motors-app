@@ -256,3 +256,75 @@ test('途中で16分休んでも1回の勉強として1通（20分で区切る�
   assert.equal(t.tick('08:50').length, 1);
   assert.ok(t.sent[0].text.includes('8:00〜8:29') && t.sent[0].text.includes('14分'));
 });
+
+test('使った時刻は古くても、届いたばかりの間は送らない（あとから続きが届くかもしれない）', () => {
+  const t = makeCtx();
+  t.state.now = new Date('2026-12-10T08:30:00+07:00');
+  t.send('3', minutes(t, 0, 5));   // 8:00〜8:05 の分が、8:30 にまとめて届いた
+  assert.equal(t.tick('08:40').length, 0, '最後の印から35分・届いてから10分＝まだ');
+  assert.equal(t.tick('08:50').length, 1, '届いてから20分で送る');
+});
+
+test('端末の時計が進んでいても、回が止まらない（5分以上先の記録は数えない・少し先は受けた時刻にそろえる）', () => {
+  const t = makeCtx();
+  t.state.now = new Date('2026-12-10T08:06:00+07:00');
+  t.send('3', minutes(t, 0, 5).concat([{ type: 'view', ref: 'TIME-1m', at: t.at('10:00') }, { type: 'correct', ref: 'Q-1', at: t.at('08:08') }]));
+  const s = JSON.parse(t.props.TRN_SESSION_3);
+  assert.equal(s.last, new Date('2026-12-10T08:06:00+07:00').getTime(), '8:08 は受けた 8:06 にそろえる・10:00 は数えない');
+  assert.equal(t.tick('08:26').length, 1);
+  assert.ok(t.sent[0].text.includes('6分・1問'));
+  t.state.now = new Date('2026-12-10T09:00:00+07:00');
+  t.send('3', minutes(t, 50, 59));
+  assert.equal(JSON.parse(t.props.TRN_SESSION_3).sent, false, '送ったあとも、次の正しい記録で新しい回になる');
+});
+
+test('送る直前に、回の中の時刻の遅れ記録が届いたら、今回は送らず読み直してから送る', () => {
+  const t = makeCtx();
+  t.state.now = new Date('2026-12-10T08:06:00+07:00');
+  t.send('3', minutes(t, 0, 5));
+  t.state.now = new Date('2026-12-10T08:26:00+07:00');
+  const real = t.ctx.trainingDoneRecords_;
+  t.ctx.trainingDoneRecords_ = function (no, a, b, n) {   // シートを読んでいる間に遅れ記録が届いた
+    const out = real(no, a, b, n);
+    t.ctx.trainingDoneRecords_ = real;
+    t.send('3', [{ type: 'correct', ref: 'Q-5', at: t.at('08:03') }]);
+    return out;
+  };
+  assert.equal(t.ctx.maybeSendTrainingDone_(t.state.now.getTime()).length, 0);
+  assert.equal(t.tick('08:47').length, 1, '届いてから20分で送る');
+  assert.ok(t.sent[0].text.includes('1問'), '遅れ記録も入る');
+});
+
+test('「わかりにくい」だけの短い回も送る。管理グループの設定が無い時は回数に数えず待つ', () => {
+  const t = makeCtx();
+  t.state.now = new Date('2026-12-10T08:01:00+07:00');
+  t.send('3', [{ type: 'unclear', ref: 'Q-3', at: t.at('08:00') }]);
+  t.ctx.getConfig = () => ({ adminGroupId: '', adminDailyReportThreadId: '77' });
+  for (const hm of ['08:21', '08:22', '08:23', '08:24']) t.tick(hm);
+  const s = JSON.parse(t.props.TRN_SESSION_3);
+  assert.equal(s.sent, false); assert.equal(s.tries, 0);
+  t.ctx.getConfig = () => ({ adminGroupId: '-100999', adminDailyReportThreadId: '77' });
+  assert.equal(t.tick('08:25').length, 1);
+  assert.ok(t.sent[0].text.includes('「わかりにくい」1件'));
+});
+
+test('見回りが止まっていた間に次の回が始まったら、くっつけずに区切る', () => {
+  const t = makeCtx({ props: { TRAINING_DONE_ON: '0' } });
+  t.state.now = new Date('2026-12-10T08:06:00+07:00');
+  t.send('3', minutes(t, 0, 5));
+  t.state.now = new Date('2026-12-10T08:50:00+07:00');
+  t.send('3', minutes(t, 40, 49));
+  const s = JSON.parse(t.props.TRN_SESSION_3);
+  assert.equal(s.first, new Date('2026-12-10T08:40:00+07:00').getTime());
+  t.props.TRAINING_DONE_ON = '1';
+  assert.equal(t.tick('09:10').length, 1);
+  assert.ok(t.sent[0].text.includes('8:40〜8:49'));
+});
+
+test('長いひとことは絵文字の途中で切らない', () => {
+  const t = makeCtx({ noTranslate: true });
+  t.state.now = new Date('2026-12-10T08:06:00+07:00');
+  t.send('3', minutes(t, 0, 5).concat([{ type: 'today', ref: 'a'.repeat(299) + '😄😄', at: t.at('08:02') }]));
+  t.tick('08:26');
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(t.sent[0].text));
+});

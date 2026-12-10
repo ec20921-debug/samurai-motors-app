@@ -28,6 +28,30 @@ const TRAINING_DONE_MIN_MINUTES_ = 2;
 const TRAINING_DONE_MAX_TRIES_ = 3;
 const TRAINING_DONE_LOOK_ROWS_ = 3200;                 // 記録のシートの下からこれだけ読む（1人1日 3000件まで）
 const TRAINING_DONE_MAX_LEN_ = 3800;
+const TRAINING_DONE_SKEW_MS_ = 5 * 60 * 1000;          // 端末の時計が進んでいても、受けた時刻より先にはしない（それ以上先の記録は数えない）
+
+/** 端末の付けた時刻 → ms。受けた時刻より 5分以上先なら null（時計のずれ）。少し先なら受けた時刻にそろえる */
+function trainingDoneAt_(v, nowMs) {
+  const t = Date.parse(String(v || ''));
+  if (!isFinite(t) || t > nowMs + TRAINING_DONE_SKEW_MS_) return null;
+  return Math.min(t, nowMs);
+}
+
+/** 受信日時（Date か 'yyyy-MM-dd HH:mm:ss'＝プノンペン）→ ms。読めなければ fallback */
+function trainingDoneRcvMs_(v, fallback) {
+  if (v instanceof Date && isFinite(v.getTime())) return v.getTime();
+  const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
+  if (m) { const t = Date.parse(m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + ':' + m[5] + ':' + m[6] + '+07:00'); if (isFinite(t)) return t; }
+  return fallback || new Date().getTime();
+}
+
+/** 文字を n 字で切る（絵文字の途中で切らない） */
+function trainingDoneCut_(s, n) {
+  s = String(s || '');
+  if (s.length <= n) return s;
+  s = s.substring(0, n);
+  return /[\uD800-\uDBFF]$/.test(s) ? s.substring(0, n - 1) : s;
+}
 
 function trainingDoneGet_(props, no) {
   try { return JSON.parse(props.getProperty(TRAINING_DONE_PREFIX_ + no) || 'null'); } catch (e) { return null; }
@@ -43,20 +67,23 @@ function trainingDoneTouch_(no, rows, nowMs) {
   const cur = trainingDoneGet_(props, no);
   const upto = cur ? Number(cur.upto) || 0 : 0;
   rows.forEach(function (r) {
-    const t = Date.parse(String(r[5] || ''));
-    if (!isFinite(t) || t <= upto) return;
+    const t = trainingDoneAt_(r[5], nowMs);
+    if (t == null || t <= upto) return;
     if (!first || t < first) first = t;
     if (t > last) { last = t; v = String(r[6] || ''); }
   });
   if (!last) return;
   let s;
-  if (!cur || cur.sent) s = { first: first, last: last, rcv: nowMs, v: v, sent: false, upto: upto, tries: 0 };
+  // まだ送っていない回に、20分より後の記録が来た＝見回りが止まっていた間に次の回が始まった。前の回は送らずに区切る（朝のまとめには出る）
+  const gap = cur && !cur.sent && first - (Number(cur.last) || 0) >= TRAINING_DONE_IDLE_MS_;
+  if (gap) Logger.log('⚠️ 教育アプリ：番号' + no + ' の前の回を送らないまま、新しい回にしました（見回りが止まっていた可能性）');
+  if (!cur || cur.sent || gap) s = { first: first, last: last, rcv: nowMs, v: v, sent: false, upto: gap ? Number(cur.last) || upto : upto, tries: 0 };
   else s = { first: Math.min(Number(cur.first) || first, first), last: Math.max(Number(cur.last) || 0, last), rcv: nowMs, v: last >= (Number(cur.last) || 0) ? v : cur.v, sent: false, upto: upto, tries: Number(cur.tries) || 0 };
   props.setProperty(TRAINING_DONE_PREFIX_ + no, JSON.stringify(s));
 }
 
 /** 記録のシート → その人のその回の記録 [{type, ref, at, v}] */
-function trainingDoneRecords_(no, first, last) {
+function trainingDoneRecords_(no, first, last, nowMs) {
   const sheet = trainingSs_().getSheetByName(TRAINING_REC_SHEET_);
   if (!sheet) return [];
   const lastRow = sheet.getLastRow();
@@ -66,8 +93,9 @@ function trainingDoneRecords_(no, first, last) {
   const out = [];
   vals.forEach(function (r) {
     if (String(r[1]).trim() !== String(no)) return;
-    const t = Date.parse(String(r[5] || ''));
-    if (!isFinite(t) || t < first || t > last) return;
+    // 時計のずれは、その行を受けた時刻（受信日時・プノンペン）でそろえる（受けた時と同じ数え方にする）
+    const t = trainingDoneAt_(r[5], trainingDoneRcvMs_(r[0], nowMs));
+    if (t == null || t < first || t > last) return;
     out.push({ type: String(r[3]).trim(), ref: String(r[4] || ''), at: t, v: String(r[6] || '') });
   });
   return out;
@@ -91,7 +119,7 @@ function trainingDoneStats_(recs) {
 }
 
 function trainingDoneWorth_(st) {
-  return st.minutes >= TRAINING_DONE_MIN_MINUTES_ || st.answered > 0 || st.testAns > 0 || st.exams.length > 0 || st.notes.length > 0;
+  return st.minutes >= TRAINING_DONE_MIN_MINUTES_ || st.answered > 0 || st.testAns > 0 || st.exams.length > 0 || st.notes.length > 0 || st.unclear > 0;
 }
 
 /** 文面（管理グループ向け・日本語） */
@@ -114,10 +142,10 @@ function trainingDoneHtml_(name, s, st, short) {
   const label = { idea: '💡 アイデア', question: '❓ 質問', today: '💬 ひとこと' };
   if (short && st.notes.length) lines.push('💬 本人の書いたこと ' + st.notes.length + '件（長いので、記録のシートで）');
   else st.notes.slice(0, 3).forEach(function (n) {
-    const text = String(n.text || '').replace(/^'/, '').substring(0, 300);
+    const text = trainingDoneCut_(String(n.text || '').replace(/^'/, ''), 300);
     let ja = '';
     try { ja = LanguageApp.translate(text, '', 'ja'); } catch (e) { ja = ''; }
-    lines.push(label[n.type] + '：' + E(text) + (ja && ja !== text ? '\n　（訳）' + E(String(ja).substring(0, 400)) : ''));
+    lines.push(label[n.type] + '：' + E(text) + (ja && ja !== text ? '\n　（訳）' + E(trainingDoneCut_(ja, 400)) : ''));
   });
   const html = lines.join('\n');
   return html.length > TRAINING_DONE_MAX_LEN_ && !short ? trainingDoneHtml_(name, s, st, true) : html;
@@ -144,7 +172,7 @@ function maybeSendTrainingDone_(nowMs, dryRun) {
   due.forEach(function (x) {
     try {
       // シートを読むのはロックの外
-      const st = trainingDoneStats_(trainingDoneRecords_(x.no, Number(x.s.first), Number(x.s.last)));
+      const st = trainingDoneStats_(trainingDoneRecords_(x.no, Number(x.s.first), Number(x.s.last), now));
       const who = people[x.no] || {};
       const worth = trainingDoneWorth_(st);
       const html = worth ? trainingDoneHtml_(who.name || ('番号' + x.no), x.s, st) : '';
@@ -154,11 +182,13 @@ function maybeSendTrainingDone_(nowMs, dryRun) {
       try {
         const cur = trainingDoneGet_(props, x.no);
         // ロックを待つ間に新しい記録が来た（まだ使っている）・もう送った → 何もしない
-        if (!cur || cur.sent || Number(cur.last) !== Number(x.s.last) || Number(cur.first) !== Number(x.s.first)) return;
+        // 回の中の時刻の遅れ記録が届いた時も（rcv が変わる）、読み直すために今回は送らない
+        if (!cur || cur.sent || Number(cur.last) !== Number(x.s.last) || Number(cur.first) !== Number(x.s.first) || Number(cur.rcv) !== Number(x.s.rcv)) return;
         const done = function () { cur.sent = true; cur.upto = cur.last; props.setProperty(TRAINING_DONE_PREFIX_ + x.no, JSON.stringify(cur)); };
         if (!worth) { done(); return; }
         cfg = cfg || getConfig();
-        const res = cfg.adminGroupId ? studySendGroup_(cfg, html) : null;
+        if (!cfg.adminGroupId) { Logger.log('⚠️ 教育アプリの「終わった」：管理グループの設定が無いので待ちます'); return; }   // 回数に数えない
+        const res = studySendGroup_(cfg, html);
         if (res && res.ok) { done(); out.push(html); Logger.log('📤 教育アプリの「終わった」（学習トピック）番号' + x.no); return; }
         cur.tries = (Number(cur.tries) || 0) + 1;
         if (cur.tries >= TRAINING_DONE_MAX_TRIES_) { Logger.log('❌ 教育アプリの「終わった」を3回送れませんでした 番号' + x.no + '（朝のまとめには出ます）'); done(); }
