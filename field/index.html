@@ -1060,7 +1060,6 @@ var EXP_ITEMS = [
 ];
 function expItemOf(k) { return EXP_ITEMS.filter(function (i) { return i.k === k; })[0] || EXP_ITEMS[EXP_ITEMS.length - 1]; }
 var CUR_SYM = { USD: '$', KHR: '៛' };
-var EXP_ASK_USD = 100, EXP_ASK_KHR = 500;   // これ以上のドル・これ未満のリエルは「合っていますか？」を1回出す
 function renderExpense() {
   var html = stripsHtml();
   if (!canPunch()) { $('main').innerHTML = html + punchHtml(); bindStrips(); return; }
@@ -1101,7 +1100,9 @@ function saveExpense() {
   var memo = e.item === 'it_other' ? String(e.memo || '').trim() : '';
   if (e.item === 'it_other' && !memo) { toast('✏️ ' + t('memo_required'), 'warn'); var m = $('expMemo'); if (m) m.focus(); return; }
   // 通貨の取りちがえの確認（2026-11-20）。文は校閲済みの sj_off_q0 を使い、記号だけ入れかえる
-  if (((e.cur === 'USD' && a >= EXP_ASK_USD) || (e.cur === 'KHR' && a < EXP_ASK_KHR)) && !window.confirm(t('sj_off_q0', { v: a }).replace('$', CUR_SYM[e.cur]))) { $('expAmt').focus(); return; }
+  // 2026-12-10: 保存の前に、種類・金額・通貨を毎回1回見せる（保存したあとは直せない・取り消せないため。仮想スタッフのテスト 順位2）。それまでは 100$ 以上・500៛ 未満の時だけ聞いていた
+  var amtTxt = (e.cur === 'KHR' ? a.toLocaleString() : String(a)) + ' ' + CUR_SYM[e.cur] + ' (' + e.cur + ')';
+  if (!window.confirm(it.ic + ' ' + (e.item === 'it_other' ? memo : t(it.k)) + '\n\n' + t('sj_off_q0', { v: '' }).replace('$', amtTxt))) { $('expAmt').focus(); return; }
   if (!e.img && !window.confirm(t('exp_no_receipt_q'))) return;
   var cid = Outbox.uuid(), d = ppNow();
   var data = { client_id: cid, chatId: ME.chatId, transactionDate: ppDate(0),
