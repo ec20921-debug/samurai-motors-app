@@ -236,15 +236,18 @@ test('メモが = で始まっても数式にしない・座標は 0〜100 に�
 test('damageLogBackfill: 作業記録の v2記録から作る・2回実行しても増えない・取り消した作業は飛ばす・数が合わない時は写真を空に', () => {
   const v = (damage, slots) => JSON.stringify({ start: { damage, photo_slots: slots } });
   const jobs = [
-    { 'ジョブID': 'JOB-20261031-001', 'client_id': 'c1-aaaaaaaa', '作業状態': '完了', 'スタッフID': 'ST-001', '車種': 'Lexus RX',
+    { 'ジョブID': 'JOB-20261031-001', 'client_id': 'c1-aaaaaaaa', '作業状態': '完了', 'スタッフID': 'ST-001', '車種': 'Lexus RX', '開始配信日時': 'x',
       'Before写真URL': [url('A0000000001'), url('A0000000002'), url('A0000000003')].join('\n'),
       'v2記録(JSON)': v([{ x: 50, y: 50, memo: '', photo: 'D1' }], ['F', 'B', 'D1']) },
     { 'ジョブID': 'JOB-20261101-002', 'client_id': 'c2-aaaaaaaa', '作業状態': '中断',
       'Before写真URL': url('B0000000001'), 'v2記録(JSON)': v([{ x: 10, y: 10, photo: 'D1' }], ['D1']) },
-    { 'ジョブID': 'JOB-20261102-003', 'client_id': 'c3-aaaaaaaa', '作業状態': '完了',
+    { 'ジョブID': 'JOB-20261102-003', 'client_id': 'c3-aaaaaaaa', '作業状態': '完了', '開始配信日時': 'x',
       'Before写真URL': url('C0000000001'), 'v2記録(JSON)': v([{ x: 10, y: 10, photo: 'D1' }], ['F', 'D1']) },
     { 'ジョブID': 'JOB-20261103-004', 'client_id': 'c4-aaaaaaaa', '作業状態': '完了', 'Before写真URL': '', 'v2記録(JSON)': v([], ['F']) },
-    { 'ジョブID': 'JOB-20261104-005', 'client_id': '', '作業状態': '完了', 'v2記録(JSON)': '' }
+    { 'ジョブID': 'JOB-20261104-005', 'client_id': '', '作業状態': '完了', 'v2記録(JSON)': '' },
+    // 開始の配信がまだ（知らせだけ・配信中）の行は作らない（2026-12-11 レビュー）
+    { 'ジョブID': 'JOB-20261105-006', 'client_id': 'c6-aaaaaaaa', '作業状態': '作業中',
+      'Before写真URL': url('E0000000001'), 'v2記録(JSON)': v([{ x: 20, y: 20, photo: 'D1' }], ['D1']) }
   ];
   const ctx = load(jobs);
   const r = ctx.damageLogBackfill();
@@ -267,4 +270,22 @@ test('damageArea_: 絵の位置をおおよその言葉に', () => {
   assert.equal(ctx.damageArea_(50, 80), '真ん中・絵の下側');
   assert.equal(ctx.damageArea_(70, 20), '後ろ・絵の上側');
   assert.equal(ctx.damageArea_('', 20), '');
+});
+
+// 2026-12-11 レビュー: 遅れて届いた写真が後ろに足されて数だけ合っても、ファイル名の枠の名前で結ぶ（順番でずらして付けない）
+test('damageLogBackfill: 先に送った写真はファイル名の枠の名前（D1・D2）で結ぶ・座標が空なら空のまま', () => {
+  const v = (damage, slots) => JSON.stringify({ start: { damage, photo_slots: slots } });
+  const ctx = load([]);
+  let n = 0; const mk = (name) => { const id = 'NAMEDFILE' + String(++n).padStart(4, '0'); ctx.files[id] = { getName: () => name }; return url(id); };
+  // 届いた順＝F・B・D2、遅れて D1（数は4対4で合う）
+  const us = [mk('pre_c7-aaaaaaaa_before_F_aaaa1111.jpg'), mk('pre_c7-aaaaaaaa_before_B_aaaa2222.jpg'), mk('pre_c7-aaaaaaaa_before_D2_aaaa3333.jpg'), mk('pre_c7-aaaaaaaa_before_D1_aaaa4444.jpg')];
+  ctx.jobRows.push({ 'ジョブID': 'JOB-20261106-007', 'client_id': 'c7-aaaaaaaa', '作業状態': '完了', '開始配信日時': 'x', 'Before写真URL': us.join('\n'),
+    'v2記録(JSON)': v([{ x: 30, y: 30, photo: 'D1' }, { x: '', y: null, photo: 'D2' }], ['F', 'B', 'D1', 'D2']) });
+  const r = ctx.damageLogBackfill();
+  assert.equal(r.written, 2);
+  const rows = damageRows(ctx);
+  assert.equal(rows[0]['写真URL'], us[3], 'D1 はファイル名が D1 の写真');
+  assert.equal(rows[1]['写真URL'], us[2], 'D2 はファイル名が D2 の写真');
+  assert.equal(rows[1]['横(x%)'], '');
+  assert.equal(rows[1]['縦(y%)'], '');
 });

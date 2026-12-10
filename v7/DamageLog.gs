@@ -105,6 +105,7 @@ function damageArea_(x, y) {
 }
 
 function damageNum_(v) {
+  if (v === null || v === undefined || v === '') return '';   // 空を 0%（左上の隅）にしない（2026-12-11 レビュー）
   var n = Number(v);
   if (!isFinite(n)) return '';
   return Math.max(0, Math.min(100, Math.round(n * 10) / 10));
@@ -132,13 +133,31 @@ function damagePhotoMap_(rowData, startV2, pre) {
   var map = {};
   var urls = String((rowData && rowData['Before写真URL']) || '').split('\n').map(function(s) { return s.trim(); }).filter(Boolean);
   var slots = (startV2 && Array.isArray(startV2.photo_slots)) ? startV2.photo_slots.map(String) : [];
-  if (slots.length && slots.length === urls.length) {
+  if (slots.length && slots.length === urls.length && !(pre && pre.byName)) {   // 名前で結べた時は順番では結ばない
     slots.forEach(function(s, i) { if (/^D\d+$/.test(s)) map[s] = urls[i]; });
   }
   if (pre && Array.isArray(pre.slots)) {
     pre.slots.forEach(function(s, i) { if (/^D\d+$/.test(String(s)) && pre.urls[i]) map[String(s)] = pre.urls[i]; });
   }
   return map;
+}
+
+/**
+ * 過去分用: Before写真URL のファイル名に入っている枠の名前（…D1_xxxx.jpg）で写真を結ぶ（2026-12-11 レビュー）。
+ *   遅れて届いた写真が後ろに足されて、数だけ合って順番がずれる時に、ちがう傷へ写真を付けないため。
+ *   名前に枠の名前が無い（古いアプリ）時は null を返し、今までどおり数が合う時だけ順番で結ぶ
+ */
+function damageNamedPhotos_(rowData) {
+  var urls = String((rowData && rowData['Before写真URL']) || '').split('\n').map(function(s) { return s.trim(); }).filter(Boolean);
+  var slots = [], out = [], named = false;
+  urls.forEach(function(u) {
+    var id = damageFileIdFromUrl_(u), nm = '';
+    if (id && typeof DriveApp !== 'undefined') { try { nm = String(DriveApp.getFileById(id).getName()); } catch (e) { nm = ''; } }
+    var m = nm.match(/^pre_.+_before_(D\d+)_[A-Za-z0-9-]{4,}\.(jpe?g|png)$/i);
+    if (/^pre_.+_before_[A-Z]\d*_[A-Za-z0-9-]{4,}\.(jpe?g|png)$/i.test(nm)) named = true;   // 先に送った写真の名前の形（JobPhotoPre.gs の jobPhotoPrefix_）
+    if (m) { slots.push(m[1]); out.push(u); }
+  });
+  return named ? { slots: slots, urls: out, byName: true } : null;
 }
 
 /** 作業記録の1行（readRow の形）から、傷の記録の行（オブジェクト）の一覧を作る。傷が無ければ空 */
@@ -149,6 +168,7 @@ function damageRowsFromJob_(rowData, pre, now) {
   var list = Array.isArray(st.damage) ? st.damage : [];
   if (!list.length) return [];
   var jobId = String(rowData['ジョブID'] || '');
+  if (!jobId) return [];   // ジョブID が空の行は作らない（記録ID が「-D1」でぶつかって別の作業の行が捨てられるため・2026-12-11 レビュー）
   var photos = damagePhotoMap_(rowData, st, pre);
   var carMap = /^[a-z0-9_]{1,20}$/.test(String(st.car_map || '')) ? String(st.car_map) : DAMAGE_MAP_DEFAULT_;
   return list.slice(0, 30).map(function(d, i) {
@@ -199,6 +219,13 @@ function damageRowValues_(obj, map, width) {
 /** まだ書いていない行だけを書く。書いた行数を返す */
 function damageWriteRows_(rows) {
   if (!rows.length) return 0;
+  // 2人がほぼ同時に作業を始めた時に、同じ行へ書いて片方が消えないように（タブを作る所も含めて）1つずつ書く（2026-12-11 レビュー）。
+  //   作業開始のロックは呼ぶ前に外れている。取れない時は書かずにログだけ（後で damageLogBackfill で作れる）
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) { Logger.log('⚠️ damageWriteRows_: ロックが取れず書かなかった ' + rows.length + '行（damageLogBackfill で作れる）'); return 0; }
+  try { return damageWriteRowsLocked_(rows); } finally { lock.releaseLock(); }
+}
+function damageWriteRowsLocked_(rows) {
   var sheet = damageSheet_(true);
   var map = damageHeaderMap_(sheet);
   var have = damageExisting_(sheet, map);
@@ -265,7 +292,9 @@ function damageLogBackfill() {
     var obj = {};
     head.forEach(function(h, i) { if (h !== '' && h !== null) obj[String(h)] = r[i]; });
     if (String(obj['作業状態'] || '') === (typeof JOB_CANCEL_STATE_ !== 'undefined' ? JOB_CANCEL_STATE_ : '中断')) return;
-    var rows = damageRowsFromJob_(obj, null, now);
+    // 開始の配信がまだの行（知らせだけ・配信中）は飛ばす。後の本物の開始で、先に届いた写真つきで書かれる（2026-12-11 レビュー）
+    if (!obj['開始配信日時']) return;
+    var rows = damageRowsFromJob_(obj, damageNamedPhotos_(obj), now);
     if (!rows.length) return;
     jobs++;
     rows.forEach(function(x) { if (!x['写真URL']) noPhoto++; });
