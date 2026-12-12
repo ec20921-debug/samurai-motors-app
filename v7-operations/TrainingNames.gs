@@ -1,7 +1,7 @@
 /**
  * TrainingNames.gs — 教育アプリ（NYUMON・DOJO）の「ページの日本語の名前」と「問題文・正しい答え」（自動で作ったファイル・手で直さない）
  * 作り方：PYTHONUTF8=1 python v7-operations/training_names_gen.py <NYUMON.html> <DOJO.html> > v7-operations/TrainingNames.gs
- * 元：NYUMON_current_0.27.html ／ DOJO_current_0.13.html
+ * 元：NYUMON_current_0.29.html ／ DOJO_current_0.14.html
  * 使う所：StudyNightly.gs（夜の学習の通知）。ここに無いものは「問題」タブで補うか、記録の名前のまま出す
  */
 const TRAINING_PAGE_JA_ = {
@@ -236,7 +236,7 @@ const TRAINING_PAGE_JA_ = {
 "PAGE-tool-sprayer": "道具「蓄圧式スプレー」",
 "PAGE-tool-steamer": "道具「ヘッドライトスチーマー（AllPlace）」",
 "PAGE-tool-tape": "道具「マスキングテープ」",
-"PAGE-tool-tirewax": "道具「タイヤの艶出し剤（PROSTAFF 光MAX）」",
+"PAGE-tool-tirewax": "道具「タイヤワックス」",
 "PAGE-tool-towel": "道具「タオル（エンジンルームの保護用）」",
 "PAGE-tool-udq": "道具「ウルトラドロップ クイック」",
 "PAGE-tool-uroko_cleaner": "道具「ガラスうろこ取りクリーナー（モノタロウ 500g）」",
@@ -1035,7 +1035,7 @@ const TRAINING_Q_JA_ = {
 ],
 "DQ-10": [
 "仕上げの組み合わせは？",
-"赤スポンジ ＋ 4番 Reflect か 3番 Essence"
+"4番 Reflect か 3番 Essence（番号ごとの専用スポンジ）"
 ],
 "DQ-11": [
 "磨きはじめは、オレンジと緑のどちらのスポンジから？",
@@ -1086,8 +1086,8 @@ const TRAINING_Q_JA_ = {
 "「終わりました」と報告して、マネージャーに見てもらう"
 ],
 "Q-BASIC-1": [
-"お客様に傷のことを話すとき、正しい言い方は？",
-"「目立たなくなります」"
+"お客様に「この傷、消えますか？」と聞かれた。どうする？",
+"自分で答えないで、マネージャーに聞く"
 ],
 "Q-BASIC-2": [
 "コンパウンドを使う前に、かならずすることは？",
@@ -1214,8 +1214,8 @@ const TRAINING_Q_JA_ = {
 "毎回、1パネル2〜3か所"
 ],
 "Q-P3-2": [
-"傷が深すぎて、塗装もうすい。お客様に何と言う？",
-"「それは板金屋さんの仕事です。お車を守るため、そちらをおすすめします」"
+"傷が深すぎて、塗装もうすい。どうする？",
+"✕（ことわる）。マネージャーに伝える"
 ],
 "Q-P5-1": [
 "パッドに塗装の色が付いた。どうする？",
@@ -1270,7 +1270,7 @@ const TRAINING_Q_JA_ = {
 "きれいな面にかえる。なければ、ほかのクロスにかえる"
 ],
 "Q-S6-1": [
-"ドアに泥のかたまりが付いている。はじめにすることは？",
+"ドアに泥のかたまりが付いている。こする前に、まずすることは？",
 "ONRでやわらかくする"
 ],
 "Q-S6-2": [

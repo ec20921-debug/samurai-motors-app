@@ -137,7 +137,7 @@ test('23時に1人1通：NYUMON・DOJO・日本語アプリを1通に（ペー�
   assert.match(haru, /NYUMON：2問（正解 1）/);
   assert.match(haru, /DOJO：2問（正解 1）/);
   assert.match(haru, /日本語アプリ：4問（正解 2）/);
-  assert.match(haru, /\[NYUMON\] ドアに泥のかたまりが付いている。はじめにすることは？\n　→ 正しい答え：ONRでやわらかくする/);
+  assert.match(haru, /\[NYUMON\] ドアに泥のかたまりが付いている。こする前に、まずすることは？\n　→ 正しい答え：ONRでやわらかくする/);
   assert.match(haru, /\[DOJO\] 油膜とウロコは、どうやって確かめる？/);
   assert.match(haru, /\[日本語・レッスン\] ありがとう ございます/);
   assert.match(haru, /\[日本語・力だめし（文字・語彙）\] 「せんたく」の 漢字は？\n　→ 正しい答え：洗濯/);
