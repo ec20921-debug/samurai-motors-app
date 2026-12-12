@@ -272,20 +272,33 @@ test('damageArea_: 絵の位置をおおよその言葉に', () => {
   assert.equal(ctx.damageArea_('', 20), '');
 });
 
-// 2026-12-11 レビュー: 遅れて届いた写真が後ろに足されて数だけ合っても、ファイル名の枠の名前で結ぶ（順番でずらして付けない）
-test('damageLogBackfill: 先に送った写真はファイル名の枠の名前（D1・D2）で結ぶ・座標が空なら空のまま', () => {
+// 2026-12-12: 先に送った傷の写真のファイル名は枠が「D」（番号なし）。記録の photo_slots の並びと枠の文字が合い、遅れて届いた写真が無い時だけ結ぶ
+test('damageLogBackfill: 先に送った写真は並びと枠の文字を確かめて結ぶ・遅れて届いた傷の写真があれば空・空の写真欄はあとで書き足す・座標が空なら空', () => {
   const v = (damage, slots) => JSON.stringify({ start: { damage, photo_slots: slots } });
   const ctx = load([]);
-  let n = 0; const mk = (name) => { const id = 'NAMEDFILE' + String(++n).padStart(4, '0'); ctx.files[id] = { getName: () => name }; return url(id); };
-  // 届いた順＝F・B・D2、遅れて D1（数は4対4で合う）
-  const us = [mk('pre_c7-aaaaaaaa_before_F_aaaa1111.jpg'), mk('pre_c7-aaaaaaaa_before_B_aaaa2222.jpg'), mk('pre_c7-aaaaaaaa_before_D2_aaaa3333.jpg'), mk('pre_c7-aaaaaaaa_before_D1_aaaa4444.jpg')];
-  ctx.jobRows.push({ 'ジョブID': 'JOB-20261106-007', 'client_id': 'c7-aaaaaaaa', '作業状態': '完了', '開始配信日時': 'x', 'Before写真URL': us.join('\n'),
+  let n = 0; const mk = (name, made) => { const id = 'NAMEDFILE' + String(++n).padStart(4, '0'); ctx.files[id] = { getName: () => name, getDateCreated: () => new Date(made) }; return url(id); };
+  const T0 = '2026-11-20T05:00:00Z', before = '2026-11-20T04:58:00Z', late = '2026-11-20T05:10:00Z';
+  const us = [mk('pre_c7-aaaaaaaa_before_F_aaaa1111.jpg', before), mk('pre_c7-aaaaaaaa_before_B_aaaa2222.jpg', before),
+              mk('pre_c7-aaaaaaaa_before_D_aaaa3333.jpg', before), mk('pre_c7-aaaaaaaa_before_D_aaaa4444.jpg', before)];
+  ctx.jobRows.push({ 'ジョブID': 'JOB-20261120-007', 'client_id': 'c7-aaaaaaaa', '作業状態': '完了', '開始配信日時': 'x', '開始時刻': new Date(T0), 'Before写真URL': us.join('\n'),
     'v2記録(JSON)': v([{ x: 30, y: 30, photo: 'D1' }, { x: '', y: null, photo: 'D2' }], ['F', 'B', 'D1', 'D2']) });
+  const ul = [mk('pre_c8-aaaaaaaa_before_F_bbbb1111.jpg', before), mk('pre_c8-aaaaaaaa_before_D_bbbb2222.jpg', late)];
+  ctx.jobRows.push({ 'ジョブID': 'JOB-20261120-008', 'client_id': 'c8-aaaaaaaa', '作業状態': '完了', '開始配信日時': 'x', '開始時刻': new Date(T0), 'Before写真URL': ul.join('\n'),
+    'v2記録(JSON)': v([{ x: 10, y: 10, photo: 'D1' }], ['F', 'D1']) });
   const r = ctx.damageLogBackfill();
-  assert.equal(r.written, 2);
+  assert.equal(r.written, 3);
+  assert.equal(r.noPhoto, 1);
   const rows = damageRows(ctx);
-  assert.equal(rows[0]['写真URL'], us[3], 'D1 はファイル名が D1 の写真');
-  assert.equal(rows[1]['写真URL'], us[2], 'D2 はファイル名が D2 の写真');
+  assert.equal(rows[0]['写真URL'], us[2]);
+  assert.equal(rows[1]['写真URL'], us[3]);
   assert.equal(rows[1]['横(x%)'], '');
   assert.equal(rows[1]['縦(y%)'], '');
+  assert.equal(rows[2]['写真URL'], '', '開始より後に作られた傷の写真があれば付けない');
+  // 空の写真欄はあとで書き足す（ほかの行・列はそのまま）
+  ctx.files['NAMEDFILE0006'] = { getName: () => 'pre_c8-aaaaaaaa_before_D_bbbb2222.jpg', getDateCreated: () => new Date(before) };
+  const r2 = ctx.damageLogBackfill();
+  assert.equal(r2.written, 0);
+  assert.equal(r2.photoFilled, 1);
+  assert.equal(damageRows(ctx)[2]['写真URL'], ul[1]);
+  assert.equal(damageRows(ctx).length, 3);
 });

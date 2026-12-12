@@ -143,21 +143,40 @@ function damagePhotoMap_(rowData, startV2, pre) {
 }
 
 /**
- * 過去分用: Before写真URL のファイル名に入っている枠の名前（…D1_xxxx.jpg）で写真を結ぶ（2026-12-11 レビュー）。
- *   遅れて届いた写真が後ろに足されて、数だけ合って順番がずれる時に、ちがう傷へ写真を付けないため。
- *   名前に枠の名前が無い（古いアプリ）時は null を返し、今までどおり数が合う時だけ順番で結ぶ
+ * 過去分用: 写真を「先に送った写真のファイル名の枠の文字」と「作業の記録の photo_slots の並び」の両方で確かめてから結ぶ（2026-12-12）。
+ *   先に送った傷の写真は、ファイル名の枠が番号なしの「D」（pre_<作業>_before_D_xxxx.jpg）。番号はファイル名に無い。
+ *   そこで、写真の数と photo_slots の数が同じで、1枚ずつ枠の文字（F・B・D…）が並びと合い、
+ *   かつ作業開始より後に作られた傷の写真（遅れて届いた写真）が無い時だけ、並びで結ぶ。合わない時は写真を空にする（ちがう傷に付けない）。
+ *   先に送った写真が1枚も無い（古いアプリ）時は null を返し、今までどおり数が合う時だけ順番で結ぶ
  */
 function damageNamedPhotos_(rowData) {
   var urls = String((rowData && rowData['Before写真URL']) || '').split('\n').map(function(s) { return s.trim(); }).filter(Boolean);
-  var slots = [], out = [], named = false;
-  urls.forEach(function(u) {
-    var id = damageFileIdFromUrl_(u), nm = '';
-    if (id && typeof DriveApp !== 'undefined') { try { nm = String(DriveApp.getFileById(id).getName()); } catch (e) { nm = ''; } }
-    var m = nm.match(/^pre_.+_before_(D\d+)_[A-Za-z0-9-]{4,}\.(jpe?g|png)$/i);
-    if (/^pre_.+_before_[A-Z]\d*_[A-Za-z0-9-]{4,}\.(jpe?g|png)$/i.test(nm)) named = true;   // 先に送った写真の名前の形（JobPhotoPre.gs の jobPhotoPrefix_）
-    if (m) { slots.push(m[1]); out.push(u); }
+  var json = {};
+  try { json = JSON.parse(String((rowData && rowData['v2記録(JSON)']) || '{}')) || {}; } catch (e) { json = {}; }
+  var ps = (json.start && Array.isArray(json.start.photo_slots)) ? json.start.photo_slots.map(String) : [];
+  var start = rowData && rowData['開始時刻'] ? new Date(rowData['開始時刻']) : null;
+  var startMs = (start && !isNaN(start.getTime())) ? start.getTime() : 0;
+  var info = urls.map(function(u) {
+    var id = damageFileIdFromUrl_(u), f = null, nm = '';
+    if (id && typeof DriveApp !== 'undefined') { try { f = DriveApp.getFileById(id); nm = String(f.getName()); } catch (e) { f = null; nm = ''; } }
+    var m = nm.match(/^pre_.+_before_([A-Z0-9]{1,4})_[A-Za-z0-9-]{4,}\.(jpe?g|png)$/i);
+    var made = 0;
+    if (f && m) { try { made = new Date(f.getDateCreated()).getTime() || 0; } catch (e2) { made = 0; } }
+    return { url: u, slot: m ? m[1].toUpperCase() : '', made: made };
   });
-  return named ? { slots: slots, urls: out, byName: true } : null;
+  if (!info.some(function(x) { return x.slot; })) return null;   // 先に送った写真が無い＝古いアプリ
+  var empty = { slots: [], urls: [], byName: true };
+  if (!ps.length || ps.length !== info.length) return empty;
+  var out = { slots: [], urls: [], byName: true };
+  for (var i = 0; i < info.length; i++) {
+    var want = ps[i].replace(/\d+$/, '').toUpperCase();   // D1 → D
+    if (info[i].slot !== want) return empty;               // 本文で届いた写真が混ざる・並びがちがう
+    if (/^D\d+$/.test(ps[i])) {
+      if (startMs && info[i].made && info[i].made > startMs + 60000) return empty;   // 開始より後に届いた傷の写真＝並びがずれうる
+      out.slots.push(ps[i]); out.urls.push(info[i].url);
+    }
+  }
+  return out;
 }
 
 /** 作業記録の1行（readRow の形）から、傷の記録の行（オブジェクト）の一覧を作る。傷が無ければ空 */
@@ -230,6 +249,17 @@ function damageWriteRowsLocked_(rows) {
   var map = damageHeaderMap_(sheet);
   var have = damageExisting_(sheet, map);
   var width = Math.max(sheet.getLastColumn(), DAMAGE_HEADERS_.length);
+  // すでにある行で写真URL が空のものは、写真URL・写真ファイルID だけを書き足す（ほかの列は変えない・2026-12-12）
+  var urlCol = map['写真URL'], fidCol = map['写真ファイルID'];
+  rows.forEach(function(r) {
+    var at = have.ids[r['記録ID']];
+    if (!at || !r['写真URL'] || !urlCol) return;
+    var cur = String(sheet.getRange(at, urlCol, 1, 1).getValues()[0][0] || '');
+    if (cur) return;
+    sheet.getRange(at, urlCol, 1, 1).setValues([[r['写真URL']]]);
+    if (fidCol) sheet.getRange(at, fidCol, 1, 1).setValues([[r['写真ファイルID'] || '']]);
+    damageWriteRowsLocked_.filled = (damageWriteRowsLocked_.filled || 0) + 1;
+  });
   var fresh = rows.filter(function(r) { return !have.ids[r['記録ID']]; });
   if (!fresh.length) return 0;
   var values = fresh.map(function(r) { return damageRowValues_(r, map, width); });
@@ -300,8 +330,9 @@ function damageLogBackfill() {
     rows.forEach(function(x) { if (!x['写真URL']) noPhoto++; });
     all = all.concat(rows);
   });
+  damageWriteRowsLocked_.filled = 0;
   var written = damageWriteRows_(all);
-  var res = { jobs: jobs, rows: all.length, written: written, noPhoto: noPhoto };
+  var res = { jobs: jobs, rows: all.length, written: written, noPhoto: noPhoto, photoFilled: damageWriteRowsLocked_.filled || 0 };
   Logger.log('🩹 damageLogBackfill: ' + JSON.stringify(res));
   return res;
 }
