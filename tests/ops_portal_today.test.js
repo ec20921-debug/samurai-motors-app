@@ -111,7 +111,7 @@ function withAlerts(opts) {
     { name: '個人のお客様（Bot 予約）', count: 1, amount: 15, from: '2026-12-07', to: '2026-12-07' }
   ], memos: [], tz: 'Asia/Phnom_Penh' });
   c.readInventoryStatus_ = () => ((opts && opts.inv) || { low: [{ name: 'マイクロファイバー', count: 2, unit: '枚', line: 5 }], countedThisWeek: true, total: 12 });
-  c.readInventoryItems_ = () => ({ items: [{ id: 'INV-001', name: 'マイクロファイバー', count: 2, unit: '枚', line: 5, low: true, counted: '2026-12-05' }], lastCounted: '2026-12-05', countedThisWeek: true });
+  c.readInventoryItems_ = () => ({ items: [{ id: 'INV-001', name: 'マイクロファイバー', photo: 'https://example.com/a.jpg', count: 2, unit: '枚', line: 5, low: true, counted: '2026-12-05' }], lastCounted: '2026-12-05', countedThisWeek: true });
   return m;
 }
 
@@ -152,6 +152,7 @@ test('在庫の画面: 日本側の全員に返す／現場スタッフ・無効
     assert.equal(r.ok, true);
     assert.equal(r.items[0].name, 'マイクロファイバー');
     assert.equal(r.items[0].low, true);
+    assert.equal(r.items[0].photo, 'https://example.com/a.jpg');
   }
   assert.deepEqual(plain(withAlerts({ role: 'staff' }).ctx.portalInventory_({ token: TOKEN, apikey: APIKEY })), { ok: false, error: 'FORBIDDEN' });
   assert.deepEqual(plain(withAlerts({ status: 401 }).ctx.portalInventory_({ token: TOKEN, apikey: APIKEY })), { ok: false, error: 'FORBIDDEN' });

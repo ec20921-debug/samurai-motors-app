@@ -71,7 +71,7 @@ function readInventoryStatus_() {
 /**
  * 在庫の全品目（スタッフ名鑑の「在庫」画面用・2026-12-09 Daisuke「在庫のボタンほしいな」）
  * 少ない品目を上に、あとは品名の順。数えていない品目（最新在庫が空）は count=null
- * @return {{items:Array<{id,name,count,unit,line,low,counted}>, lastCounted:string, countedThisWeek:boolean}|null}
+ * @return {{items:Array<{id,name,photo,count,unit,line,low,counted}>, lastCounted:string, countedThisWeek:boolean}|null}
  */
 function readInventoryItems_() {
   const id = getInventorySpreadsheetId_();
@@ -95,7 +95,9 @@ function readInventoryItems_() {
     const line = Number(r[7]) || 0;   // H 少ないライン
     const counted = ymd(r[10]);       // K 最終棚卸日（式）
     if (counted && counted > lastCounted) lastCounted = counted;
+    const photo = String(r[2] || '').trim();   // C 写真（現場アプリの在庫タブと同じ。https の URL だけ・2026-12-12 Daisuke「写真があるとすぐ分かる」）
     items.push({ id: String(r[0]).substring(0, 40), name: String(r[3] || '').substring(0, 80), count: count,
+      photo: /^https:\/\/[^\s"'<>]+$/.test(photo) && photo.length <= 500 ? photo : '',
       unit: String(r[6] || '').substring(0, 20), line: line, low: count !== null && count <= line, counted: counted });
   });
   items.sort(function (a, b) { return (b.low - a.low) || a.name.localeCompare(b.name, 'ja'); });

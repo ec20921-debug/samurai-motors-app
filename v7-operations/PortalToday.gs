@@ -121,13 +121,13 @@ function portalInventory_(body) {
     const role = portalRoleOf_(String((body && body.token) || ''), String((body && body.apikey) || ''));
     if (role !== 'admin' && role !== 'exec' && role !== 'member') return { ok: false, error: 'FORBIDDEN' };
     const cache = CacheService.getScriptCache();
-    const hit = cache.get('ptl_inv_v1');
+    const hit = cache.get('ptl_inv_v2');
     if (hit) { try { return JSON.parse(hit); } catch (e) { /* 作り直す */ } }
     const d = readInventoryItems_();
     if (!d) return { ok: false, error: 'NO_INVENTORY' };
     const out = { ok: true, at: Utilities.formatDate(new Date(), OPS_TZ, 'M/d H:mm'), lastCounted: d.lastCounted,
       countedThisWeek: d.countedThisWeek, items: d.items };
-    try { cache.put('ptl_inv_v1', JSON.stringify(out), PORTAL_DATA_TTL_); } catch (e) { /* 大きすぎる時はキャッシュしない */ }
+    try { cache.put('ptl_inv_v2', JSON.stringify(out), PORTAL_DATA_TTL_); } catch (e) { /* 大きすぎる時はキャッシュしない */ }
     return out;
   } catch (err) {
     Logger.log('❌ 在庫画面: ' + String(err).substring(0, 200));
