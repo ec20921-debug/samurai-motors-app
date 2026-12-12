@@ -33,8 +33,9 @@ function pollInternalBot() {
   try { maybeSendTrainingFeedback_(); } catch (e) { Logger.log('❌ maybeSendTrainingFeedback_: ' + e); }
   // 学習のまとめ（毎朝 9:00〜9:29 JST・「学習」トピックへ・日本語アプリと NYUMON のきのうの分・StudyDigest.gs・2026-12-09）
   try { maybeSendStudyDigest_(); } catch (e) { Logger.log('❌ maybeSendStudyDigest_: ' + e); }
-  // 教育アプリ（NYUMON・DOJO）を20分さわっていない人を「終わった」として「学習」トピックへ（TrainingDone.gs・2026-12-10）。待っている回が無ければ Property を読むだけ
-  try { maybeSendTrainingDone_(); } catch (e) { Logger.log('❌ maybeSendTrainingDone_: ' + e); }
+  // 夜の学習の通知（1人1日1通・毎晩 23:00〜23:29 プノンペン＝日本時間 翌1時・NYUMON・DOJO・日本語アプリをまとめて「学習」トピックへ・StudyNightly.gs・2026-12-12）
+  // 旧「20分さわらなかったら1通」（TrainingDone.gs）は 2026-12-12 Daisuke 指示でやめた
+  try { maybeSendStudyNightly_(); } catch (e) { Logger.log('❌ maybeSendStudyNightly_: ' + e); }
 
   const props = PropertiesService.getScriptProperties();
   const offsetKey = STORAGE_KEYS.POLL_OFFSET_PREFIX + BOT_TYPE.INTERNAL;

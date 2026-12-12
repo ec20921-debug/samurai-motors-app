@@ -17,11 +17,12 @@
  *   シートを読むのはロックの外。ロックは「同じ1件か確かめる → 送る → 印を付ける」の間だけ（ほかの機能を待たせない）。
  *
  * 【送り先】 studySendGroup_（「学習」トピック。無い・送れない時は日報のトピック）
- * 【止める】 Script Property「STUDY_DONE_ON」を '0'
+ * 【2026-12-12〜 ふだんは送らない】 Daisuke「1人1日1通にする」→ 夜23時の1通（StudyNightly.gs）にまとめた。
+ *   Script Property「STUDY_DONE_ON」を '1' にした時だけ、今までどおりすぐ1通（日本語アプリの受け口からの呼び出しは受けて、何もしない）
  * 【文面だけ見る】 studyDonePreview（送らない・印も付けない）
  */
 
-const STUDY_DONE_ON_PROP_ = 'STUDY_DONE_ON';          // '0' のときだけ止まる（既定は送る）
+const STUDY_DONE_ON_PROP_ = 'STUDY_DONE_ON';          // '1' のときだけ送る（2026-12-12〜 既定は送らない＝夜の1通にまとめた）
 const STUDY_DONE_LAST_PROP_ = 'STUDY_DONE_LAST_';     // + スタッフID ＝ 最後に知らせた「今日はここまで」の日時
 const STUDY_DONE_MAX_AGE_MS_ = 24 * 3600 * 1000;      // これより古い「今日はここまで」は知らせない（初めて動かした時に昔の分を送らない）
 const STUDY_DONE_LOCK_MS_ = 5000;                     // ロックを待つのはここまで（取れなければ送らない。朝のまとめには出る）
@@ -130,7 +131,7 @@ function studyDone_(body, dryRun) {
     const hit = TRAINING_NIHONGO_SHEETS_.filter(function (x) { return x.staffId === staffId; })[0];
     if (!hit) return { ok: false, error: 'STAFF' };
     const props = PropertiesService.getScriptProperties();
-    if (!dryRun && props.getProperty(STUDY_DONE_ON_PROP_) === '0') return { ok: true, sent: false, why: 'off' };
+    if (!dryRun && props.getProperty(STUDY_DONE_ON_PROP_) !== '1') return { ok: true, sent: false, why: 'off' };
     // シートを読むのはロックの外（数秒かかる。ほかの機能を待たせない）
     const r = studyDoneRead_(hit.id);
     if (!r) return { ok: true, sent: false, why: 'none' };

@@ -38,7 +38,7 @@ const PEOPLE_NH = [['番号', '名前', 'スタッフID', '登録スマホ', '�
 function makeCtx(opts) {
   opts = opts || {};
   const books = opts.books || {};
-  const props = Object.assign({ STUDY_TOPIC_ID: '55' }, opts.props || {});
+  const props = Object.assign({ STUDY_TOPIC_ID: '55', STUDY_DONE_ON: '1' }, opts.props || {});   // 2026-12-12〜 既定は送らない。ここでは送る設定で確かめる
   const cacheMap = {};
   const sent = [], logs = [], locks = [];
   const state = { now: new Date(opts.now || '2026-12-09T16:02:00+07:00') };
