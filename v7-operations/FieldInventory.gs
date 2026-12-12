@@ -211,7 +211,45 @@ function invNotifyAdmin_(staff, when, clean, lows, total) {
   } else {
     text += '\n🟢 少ない品目はありません';
   }
-  invSendAdmin_(cfg, text);
+  var res = invSendAdmin_(cfg, text);
+  // 少ない品目の写真を、同じトピックに続けて送る（2026-12-12 Daisuke「棚卸しの Telegram の知らせにも在庫の写真を付けて」）
+  try { invSendLowPhotos_(cfg, res, lows); } catch (e) { Logger.log('⚠️ 棚卸し: 写真を送れませんでした（文の知らせは済み）: ' + e); }
+}
+
+/**
+ * 少ない品目のうち写真（在庫マスター C 列・https）がある物を、文の知らせと同じトピックへまとめて送る。
+ * 10枚ずつのアルバム（sendMediaGroup）。アルバムが送れない時は1枚ずつ送り、送れない写真は飛ばす（文の知らせは済んでいるため）。
+ * @param {Object} cfg getConfig()
+ * @param {Object} sent 文の知らせの返り値（送れたトピックの番号を使う）
+ * @param {Array<{item:Object,count:number}>} lows
+ */
+function invSendLowPhotos_(cfg, sent, lows) {
+  if (!sent || !sent.ok || !cfg.adminGroupId) return;
+  var thread = sent.result && sent.result.message_thread_id ? Number(sent.result.message_thread_id) : null;
+  var photos = (lows || []).filter(function (c) {
+    var u = String(c.item.photo || '');
+    return /^https:\/\/[^\s"'<>]+$/.test(u) && u.length <= 500;
+  }).map(function (c) {
+    return { type: 'photo', media: c.item.photo, caption: '🔴 ' + String(c.item.nameJa || '').substring(0, 120) + '：' + c.count + String(c.item.unit || '') + '（ライン ' + c.item.low + '）' };
+  });
+  if (!photos.length) return;
+  var base = function () { var o = { chat_id: cfg.adminGroupId, disable_notification: true }; if (thread) o.message_thread_id = thread; return o; };
+  for (var i = 0; i < photos.length; i += 10) {
+    var chunk = photos.slice(i, i + 10);
+    var r;
+    if (chunk.length === 1) {
+      r = callTelegramApi(BOT_TYPE.INTERNAL, 'sendPhoto', Object.assign(base(), { photo: chunk[0].media, caption: chunk[0].caption }));
+    } else {
+      r = callTelegramApi(BOT_TYPE.INTERNAL, 'sendMediaGroup', Object.assign(base(), { media: chunk }));
+    }
+    if (r && r.ok) continue;
+    // アルバムが1枚の失敗で全部断られた時は、1枚ずつ送り直す
+    chunk.forEach(function (m) {
+      if (chunk.length === 1) return;
+      var one = callTelegramApi(BOT_TYPE.INTERNAL, 'sendPhoto', Object.assign(base(), { photo: m.media, caption: m.caption }));
+      if (!(one && one.ok)) Logger.log('⚠️ 棚卸し: 写真を1枚送れませんでした（' + m.caption + '）');
+    });
+  }
 }
 
 /** 先頭が = + - @ の文字は式にならないよう ' を付ける */

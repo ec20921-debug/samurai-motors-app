@@ -228,3 +228,43 @@ test('在庫トピック: inventoryTopicCreate は1回だけ作って番号を�
   t.ctx.inventoryTopicCreate();
   assert.equal(calls.length, 1);
 });
+
+// ── 棚卸しの知らせの写真（2026-12-12 Daisuke「棚卸しの Telegram の知らせにも在庫の写真を付けて」）──
+function photoCtx(rowsExtra, mediaFails) {
+  const c = makeCtx();
+  const m = c.sheets['在庫マスター'].rows;
+  m.push(...rowsExtra);
+  const calls = [];
+  c.ctx.sendMessage = (bot, chatId, text, o) => { c.sent.push({ chatId, text, o }); return { ok: true, result: { message_thread_id: 55 } }; };
+  c.ctx.callTelegramApi = (bot, method, p) => { calls.push({ method, p: JSON.parse(JSON.stringify(p)) }); if (method === 'sendMediaGroup' && mediaFails) return { ok: false }; return { ok: true }; };
+  return Object.assign(c, { calls });
+}
+const IMG = (n) => ['INV-1' + n, '', 'https://m.media-amazon.com/images/I/x' + n + '.jpg', 'クロス' + n, '', '', '枚', 5, '', '', '', '', true];
+
+test('写真: 少ない品目のうち写真がある物だけを、文と同じトピックにアルバムで送る', () => {
+  const t = photoCtx([IMG(1), IMG(2)]);
+  t.ctx.inventorySubmit_('861', { counts: [{ id: 'INV-021', count: 1 }, { id: 'INV-11', count: 3 }, { id: 'INV-12', count: 2 }, { id: 'INV-013', count: 35 }] }, CID);
+  assert.equal(t.calls.length, 1);
+  assert.equal(t.calls[0].method, 'sendMediaGroup');
+  assert.equal(t.calls[0].p.message_thread_id, 55);
+  assert.equal(t.calls[0].p.media.length, 2); // 研磨スポンジは写真が javascript: なので出さない・足りている物も出さない
+  assert.match(t.calls[0].p.media[0].caption, /クロス1：3枚（ライン 5）/);
+});
+
+test('写真: 1枚だけなら sendPhoto。少ない物が無い・写真が無い時は送らない', () => {
+  const one = photoCtx([IMG(1)]);
+  one.ctx.inventorySubmit_('861', { counts: [{ id: 'INV-11', count: 0 }] }, CID);
+  assert.deepEqual(one.calls.map((c) => c.method), ['sendPhoto']);
+  const none = photoCtx([IMG(1)]);
+  none.ctx.inventorySubmit_('861', { counts: [{ id: 'INV-11', count: 9 }, { id: 'INV-021', count: 0 }] }, CID);
+  assert.equal(none.calls.length, 0);
+});
+
+test('写真: アルバムが断られたら1枚ずつ送り直す。11枚以上は10枚ずつに分ける', () => {
+  const f = photoCtx([IMG(1), IMG(2)], true);
+  f.ctx.inventorySubmit_('861', { counts: [{ id: 'INV-11', count: 0 }, { id: 'INV-12', count: 0 }] }, CID);
+  assert.deepEqual(f.calls.map((c) => c.method), ['sendMediaGroup', 'sendPhoto', 'sendPhoto']);
+  const many = photoCtx(Array.from({ length: 11 }, (_, i) => IMG(i + 10)));
+  many.ctx.inventorySubmit_('861', { counts: Array.from({ length: 11 }, (_, i) => ({ id: 'INV-1' + (i + 10), count: 0 })) }, CID);
+  assert.deepEqual(many.calls.map((c) => [c.method, (c.p.media || [1]).length]), [['sendMediaGroup', 10], ['sendPhoto', 1]]);
+});
