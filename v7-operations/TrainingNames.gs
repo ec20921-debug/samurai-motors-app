@@ -1,7 +1,7 @@
 /**
  * TrainingNames.gs — 教育アプリ（NYUMON・DOJO）の「ページの日本語の名前」と「問題文・正しい答え」（自動で作ったファイル・手で直さない）
  * 作り方：PYTHONUTF8=1 python v7-operations/training_names_gen.py <NYUMON.html> <DOJO.html> > v7-operations/TrainingNames.gs
- * 元：NYUMON_current_0.29.html ／ DOJO_current_0.14.html
+ * 元：SAMURAI_NYUMON_Ver0.29 (2).html ／ SAMURAI_DOJO_0.14 (2).html
  * 使う所：StudyNightly.gs（夜の学習の通知）。ここに無いものは「問題」タブで補うか、記録の名前のまま出す
  */
 const TRAINING_PAGE_JA_ = {
@@ -1208,6 +1208,22 @@ const TRAINING_Q_JA_ = {
 "Q-M9-1": [
 "スチームのあと、してはいけないことは？",
 "水をかける・水で拭く"
+],
+"Q-NB-1": [
+"作業の前に車を見たら、前からある傷を見つけた。どうする？",
+"マネージャーに言う"
+],
+"Q-NB-2": [
+"低い所を磨くとき、ポリッシャーのコードはどうする？",
+"腕にかけて、ボディに当てない"
+],
+"Q-NB-3": [
+"スチーマーを使う。電気をつける前にすることは？",
+"液を入れる"
+],
+"Q-NB-4": [
+"作業が終わった。お客様にわたす前にすることは？",
+"マネージャーに最後に見てもらう"
 ],
 "Q-P3-1": [
 "POLISHで、膜厚はどう測る？",
