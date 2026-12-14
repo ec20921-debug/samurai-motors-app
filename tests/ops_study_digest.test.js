@@ -8,6 +8,7 @@
  *   - 2日あいた人に ⚠️・14日なにも無い人は「記録がありません」
  *   - トピックが無ければ送らない・同じ日に2回送らない・時刻窓の外は送らない
  *   - NYUMON のふりかえりは、トピックがあれば「学習」へ、無ければ日報のトピックへ
+ *   - 2026-12-14〜 1日1通：人ごとに「まちがえた問題と正しい答え」「わかりにくい」（3問まで・ほか○問）／3日ごとのふりかえりもこの1通に／長い時はまちがえた問題から数だけに
  * 名前は架空。スタッフID は TRAINING_NIHONGO_SHEETS_ と合わせるため本物の番号（実在のスタッフの記録は使わない）
  */
 const test = require('node:test');
@@ -44,7 +45,7 @@ function makeCtx(opts) {
   const rows = [HEAD].concat(opts.recs || []);
   const sheets = {
     '人': new Sheet([['番号', 'スタッフID', '名前', '有効', '教える人', 'メモ'], ['1', 'STAFF-901', 'はる', 'TRUE', 'TRUE', ''], ['2', 'STAFF-006', 'あおい', true, '', ''], ['3', 'STAFF-008', 'そら', 'TRUE', '', '']]),
-    '記録': new Sheet(rows), '問題': new Sheet([['ID', '単元', '問題（日本語）', '問題（クメール語）', '正しい答え（日本語）', '正しい答え（クメール語）']])
+    '記録': new Sheet(rows), '問題': new Sheet([['ID', '単元', '問題（日本語）', '問題（クメール語）', '正しい答え（日本語）', '正しい答え（クメール語）', '版', 'アプリ']].concat(opts.qRows || []))
   };
   const nh = Object.assign({}, opts.nihongo || {});
   const props = Object.assign({}, opts.props || {});
@@ -74,7 +75,7 @@ function makeCtx(opts) {
     callTelegramApi: (bot, method, payload) => { api.push({ method, payload }); return opts.apiFail ? { ok: false } : { ok: true, result: { message_thread_id: 4321 } }; }
   };
   vm.createContext(ctx);
-  ['TrainingLog.gs', 'TrainingFeedback.gs', 'StudyDigest.gs'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(OPS, f), 'utf8'), ctx, { filename: f }));
+  ['TrainingLog.gs', 'TrainingFeedback.gs', 'StudyDigest.gs', 'TrainingNames.gs', 'StudyNightly.gs'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(OPS, f), 'utf8'), ctx, { filename: f }));
   return { ctx, sent, logs, props, state, api };
 }
 
@@ -214,4 +215,118 @@ test('「日別」タブが無い・列が無い人は「読めませんでし�
   assert.ok(!html.includes('そら：'), '読めなかった人に ⚠️ を出さない');
   assert.ok(html.split('👤')[1].includes('NYUMON：記録なし'), 'スタンプだけの日は 0分 と出さない');
   assert.ok(html.includes('はる：この14日、記録がありません'));
+});
+
+// ---- 2026-12-14 1日1通（夜の通知の大事な所と、3日ごとのふりかえりを朝のまとめへ） ----
+
+// はる（番号1）：まちがえた 5問（表にある Q-S2-1・Q-S6-1、「問題」タブだけにある Q-X1、どこにも無い Q-ZZ、DOJO の DB-GLASS-2）・わかりにくい 1問
+function sampleWrong() {
+  const s = sample();
+  const at = '2026-12-09T21:0';
+  ['Q-S2-1', 'Q-S6-1', 'Q-X1', 'Q-ZZ'].forEach((id, i) => s.recs.push(rec('1', 'STAFF-901', 'incorrect', id, at + i + ':00')));
+  s.recs.push(rec('1', 'STAFF-901', 'unclear', 'Q-S6-2', at + '5:00'));
+  const d = rec('1', 'STAFF-901', 'exam_incorrect', 'DB-GLASS-2', at + '6:00'); d[6] = 'dojo-0.14'; s.recs.push(d);
+  for (let i = 0; i < 3; i++) s.recs.push(rec('1', 'STAFF-901', 'view', 'TIME-1m', at + (7 + i) + ':00'));
+  s.qRows = [['Q-X1', 'u', 'タブだけの問題', 'km', 'タブの答え', 'km', '0.29', 'NYUMON']];
+  return s;
+}
+
+test('人ごとに、まちがえた問題と正しい答え（3問まで・ほか○問）と「わかりにくい」が出る', () => {
+  const { ctx } = makeCtx(sampleWrong());
+  const html = ctx.studyDigestSend_(new Date('2026-12-09T09:05:00+09:00'), true);
+  if (process.env.SAMPLE) console.log(html);
+  const h = html.split('👤')[1];
+  assert.ok(h.includes('❌ まちがえた問題（5）'));
+  const q = vm.runInContext('TRAINING_Q_JA_', ctx);
+  assert.ok(h.includes(q['Q-S2-1'][0].substring(0, 20)), '問題文は名前の表から');
+  assert.ok(h.includes('→ 正しい答え：'));
+  assert.ok(h.includes('タブだけの問題') && h.includes('タブの答え'), '表に無ければ「問題」タブから');
+  assert.ok(h.includes('・ほか 2問'));
+  assert.ok(h.includes('🤔 「わかりにくい」を押した問題（1）') && h.includes(q['Q-S6-2'][0].substring(0, 15)));
+  const a = html.split('👤')[2];
+  assert.ok(a.includes('❌ まちがえた問題（1）') && a.includes('Q-2'), '問題文が見つからない時は番号のまま');
+  assert.ok(!html.split('👤')[3].includes('❌'), 'まちがいが無い人には出さない');
+});
+
+test('3日ごとのふりかえり：その日に当たる朝だけ、まとめの中に入る（どちらが先に動いても）・別の1通は送らない', () => {
+  // 最後のふりかえり 12/6 → 12/9 の分を送る朝（12/10）が当たり
+  const a = makeCtx(Object.assign(sampleWrong(), { props: { STUDY_TOPIC_ID: '55', TRAINING_FEEDBACK_ON: '1', TRAINING_FB_REVIEW_PROP: '', TRAINING_FB_LAST_REVIEW: '2026-12-06' } }));
+  a.ctx.maybeSendTrainingFeedback_();   // ふりかえりが先（印＝12/9 を付ける）
+  a.ctx.maybeSendStudyDigest_();
+  const toGroup = a.sent.filter((s) => s.chatId === '-100999');
+  assert.equal(toGroup.length, 1, '管理グループへは1通だけ');
+  assert.ok(toGroup[0].text.includes('🗓 <b>NYUMON 3日ごとのふりかえり</b>（12/7〜12/9）'));
+  assert.ok(toGroup[0].text.includes('・はる：やった日 1/3日'));
+  assert.ok(toGroup[0].text.includes('・そら：記録なし'));
+  // まとめが先に動いても同じ
+  const b = makeCtx(Object.assign(sampleWrong(), { props: { STUDY_TOPIC_ID: '55', TRAINING_FEEDBACK_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-06' } }));
+  b.ctx.maybeSendStudyDigest_();
+  b.ctx.maybeSendTrainingFeedback_();
+  const g2 = b.sent.filter((s) => s.chatId === '-100999');
+  assert.equal(g2.length, 1);
+  assert.ok(g2[0].text.includes('3日ごとのふりかえり'));
+  // 当たらない朝（最後が 12/8）は入れない
+  const c = makeCtx(Object.assign(sampleWrong(), { props: { STUDY_TOPIC_ID: '55', TRAINING_FEEDBACK_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-08' } }));
+  c.ctx.maybeSendStudyDigest_();
+  assert.ok(!c.sent[0].text.includes('ふりかえり'));
+  // 「学習」トピックが無い時は、今までどおり日報のトピックへ別の1通
+  const d = makeCtx(Object.assign(sampleWrong(), { props: { TRAINING_FEEDBACK_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-06' } }));
+  d.ctx.maybeSendTrainingFeedback_();
+  assert.ok(d.sent.some((s) => s.chatId === '-100999' && s.o.message_thread_id === 77 && s.text.includes('ふりかえり')));
+});
+
+test('長い時：まちがえた問題から先に数だけにする・4096字に収める', () => {
+  const s = sampleWrong();
+  const long = 'とても長い問題文'.repeat(20);
+  s.qRows = [];
+  for (let i = 0; i < 40; i++) { s.qRows.push(['Q-L' + i, 'u', long + i, '', '長い答え'.repeat(20), '', '0.29', 'NYUMON']); }
+  ['STAFF-901', 'STAFF-006', 'STAFF-008'].forEach((id, k) => {
+    for (let i = 0; i < 40; i++) {
+      s.recs.push(rec(String(k + 1), id, 'incorrect', 'Q-L' + i, '2026-12-09T22:' + String(i).padStart(2, '0') + ':00'));
+      s.recs.push(rec(String(k + 1), id, 'unclear', 'Q-L' + i, '2026-12-09T22:' + String(i).padStart(2, '0') + ':30'));
+    }
+  });
+  const { ctx } = makeCtx(s);
+  const b = ctx.studyDigestBuild_(new Date('2026-12-09T09:05:00+09:00'));
+  // 人が多い日（同じ人を2回ならべる）
+  b.rows = [].concat(b.rows, b.rows);
+  const html = ctx.studyDigestHtml_(b);
+  if (process.env.DEBUG) console.log(html.length, b.rows.length, html);
+  assert.ok(html.length <= 3800, '4096字に収める');
+  assert.ok(html.includes('（長いので省きました）'));
+  assert.ok(/❌ まちがえた問題 \d+問（長いので省きました）/.test(html), 'まちがえた問題が数だけになる');
+  assert.ok(html.includes('🤔 「わかりにくい」を押した問題（'), '「わかりにくい」は、まだ残る（削るのはまちがえた問題が先）');
+  // もっと多い日（4回）＝「わかりにくい」も数だけ。それでも収める
+  b.rows = [].concat(b.rows, b.rows);
+  const h2 = ctx.studyDigestHtml_(b);
+  assert.ok(h2.length <= 3800 && h2.includes('🤔 「わかりにくい」 '));
+});
+
+test('ふりかえりの取りこぼし防止：まとめを3回送れなかった朝・ふりかえりを作れなかった朝は、ふりかえりだけ別に1通（1回だけ）', () => {
+  // まとめが送れない（学習・日報どちらも失敗）→ 3回であきらめ → ふりかえりだけ単独で
+  const a = makeCtx(Object.assign(sampleWrong(), { props: { STUDY_TOPIC_ID: '55', TRAINING_FEEDBACK_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-06' } }));
+  a.ctx.maybeSendTrainingFeedback_();
+  let fail = true;
+  a.ctx.sendMessage = (bot, chatId, text, o) => { a.sent.push({ chatId, text, o }); return { ok: !fail }; };
+  for (let i = 0; i < 3; i++) a.ctx.maybeSendStudyDigest_();
+  fail = false;
+  a.ctx.maybeSendStudyDigest_(); a.ctx.maybeSendStudyDigest_();
+  const alone = a.sent.filter((s) => s.text.includes('日ごとのふりかえり</b>（12/7〜12/9）') && !s.text.includes('学習のようす'));
+  assert.equal(alone.length, 1, 'ふりかえりだけの1通');
+  // ふりかえりを作るところで落ちる → まとめは送る・ふりかえりは別に1通
+  const b = makeCtx(Object.assign(sampleWrong(), { props: { STUDY_TOPIC_ID: '55', TRAINING_FEEDBACK_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-06' } }));
+  b.ctx.maybeSendTrainingFeedback_();
+  vm.runInContext('studyDigestReview_ = function () { throw new Error("boom"); };', b.ctx);
+  b.ctx.maybeSendStudyDigest_();
+  const g = b.sent.filter((s) => s.chatId === '-100999');
+  assert.equal(g.length, 2);
+  assert.ok(g[0].text.includes('学習のようす') && !g[0].text.includes('🗓'));
+  assert.ok(g[1].text.includes('ふりかえり'));
+});
+
+test('ふりかえり側が途中で止まった朝も、まとめが印を付ける（次の朝にまた入れない）', () => {
+  const a = makeCtx(Object.assign(sampleWrong(), { props: { STUDY_TOPIC_ID: '55', TRAINING_FEEDBACK_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-06' } }));
+  a.ctx.maybeSendStudyDigest_();   // ふりかえり側は動かなかった
+  assert.equal(a.props.TRAINING_FB_LAST_REVIEW, '2026-12-09');
+  assert.ok(a.sent[0].text.includes('🗓'));
 });

@@ -8,7 +8,8 @@
  * 【送るもの】（どれも勤務Bot から・1分トリガー pollInternalBot → maybeSendTrainingFeedback_）
  *   1) 毎日のひとこと（本人の Telegram へ・クメール語）… 【ふだんは切】結果はアプリの中に出す方針（2026-12-01 Daisuke）。TRAINING_FB_DAILY_ON が '1' のときだけ。その日に記録がある人だけ。分数・正解の数・見直す問題（2問まで）・本番テストの結果
  *   2) 教える人へ（3日ごと・クメール語）… 「人」タブの「教える人」が TRUE の人へ。ほかの人がまちがえた問題と正しい答えだけ（点数は入れない）
- *   3) 3日ごとのふりかえり（管理グループの日報トピックへ・日本語）… 人ごとのまとめ・見直したい問題・スタッフが書いた文（機械訳つき）
+ *   3) 3日ごとのふりかえり（管理グループへ・日本語）… 人ごとのまとめ・見直したい問題・スタッフが書いた文（機械訳つき）
+ *      2026-12-14〜：「学習」トピックがある時は別の1通にせず、朝9時の学習のまとめ（StudyDigest.gs）の中に短く入れる（1日1通）
  *
  * 【止め方・始め方】 Script Property「TRAINING_FEEDBACK_ON」が '1' のときだけ送る。
  *   始める＝trainingFeedbackOn を実行（次のふりかえりは3日後）／止める＝trainingFeedbackOff を実行／文面だけ見る＝trainingFeedbackPreview（送らない）
@@ -279,8 +280,11 @@ function trainingFbSendDaily_(day, dryRun) {
   return out;
 }
 
-/** 3日ごと：教える人へ（まちがえた所だけ）と、管理グループへ（ふりかえり） */
-function trainingFbSendReview_(now, dryRun) {
+/**
+ * 3日ごと：教える人へ（まちがえた所だけ）と、管理グループへ（ふりかえり）
+ * noGroup＝管理グループへは送らない（「学習」トピックの朝のまとめ StudyDigest.gs に入れて1通にする・2026-12-14）
+ */
+function trainingFbSendReview_(now, dryRun, noGroup) {
   const days = trainingFbDays_(now, TRAINING_FB_REVIEW_DAYS_);
   const people = trainingPeople_(), by = trainingFbStats_(trainingFbRecords_(days)), Q = trainingFbQuestions_();
   const out = { teach: [], review: '' };
@@ -302,7 +306,7 @@ function trainingFbSendReview_(now, dryRun) {
   });
   // 管理グループへ
   out.review = trainingFbReviewHtml_(days, people, by, Q);
-  if (!dryRun) {
+  if (!dryRun && !noGroup) {
     const cfg = getConfig();
     if (cfg.adminGroupId && studyThreadId_(cfg)) {
       const res = studySendGroup_(cfg, out.review);
@@ -342,8 +346,16 @@ function maybeSendTrainingFeedback_() {
   const todayMs = new Date(today + 'T12:00:00+07:00').getTime();
   if (!lastMs || todayMs - lastMs >= TRAINING_FB_REVIEW_DAYS_ * TRAINING_FB_DAY_MS_) {
     props.setProperty(TRAINING_FB_REVIEW_PROP_, today);
-    trainingFbSendReview_(now, false);
+    // 「学習」トピックの朝のまとめが動いている時は、管理グループへのふりかえりはそちらに入る（1日1通・2026-12-14 Daisuke）
+    trainingFbSendReview_(now, false, studyDigestCarriesReview_());
   }
+}
+
+/** 朝のまとめ（StudyDigest.gs）が、ふりかえりを中に入れて送るか＝「学習」トピックがあり、まとめを止めていない */
+function studyDigestCarriesReview_() {
+  const props = PropertiesService.getScriptProperties();
+  return typeof STUDY_TOPIC_PROP_ !== 'undefined' && props.getProperty(STUDY_ON_PROP_) !== '0'
+    && /^\d+$/.test(String(props.getProperty(STUDY_TOPIC_PROP_) || '').trim());
 }
 
 // ================================================================
