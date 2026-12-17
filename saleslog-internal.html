@@ -168,6 +168,11 @@ body {
 .near-btn { flex:none; border:1.5px solid var(--border); background:var(--card); color:var(--text); border-radius:12px;
   padding:0 12px; font-size:13px; font-weight:700; font-family:inherit; cursor:pointer; }
 .near-btn.on { border-color:var(--gold); color:var(--gold); }
+/* 並べ替え（2026-12-17）。文字は 16px（iPhone が選ぶ時に画面を拡大しないように） */
+.list-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; }
+.list-head .list-label { margin:0; flex:none; }
+.sort-sel { min-width:0; max-width:75%; min-height:44px; border:1.5px solid var(--gold); background:var(--card); color:var(--text);
+  border-radius:12px; padding:6px 10px; font-size:16px; font-weight:700; font-family:inherit; cursor:pointer; }
 .shop-last { font-size:12.5px; color:#cfc6b0; margin-top:6px; line-height:1.5; display:-webkit-box; -webkit-line-clamp:2;
   -webkit-box-orient:vertical; overflow:hidden; }
 .shop-last b { color:var(--gold); font-weight:700; }
@@ -786,7 +791,6 @@ body { padding-bottom:calc(84px + env(safe-area-inset-bottom, 0px)); }
   <div id="viewHome">
     <div class="find-row">
       <input type="search" id="shopSearch" autocomplete="off">
-      <button type="button" class="near-btn" id="btnNear"></button>
       <button type="button" class="near-btn" id="btnFav" aria-pressed="false">☆</button>
     </div>
 
@@ -802,7 +806,10 @@ body { padding-bottom:calc(84px + env(safe-area-inset-bottom, 0px)); }
     </div>
 
     <div id="listWrap">
-      <div class="list-label" id="listLabel">បញ្ជីហាង / 店一覧</div>
+      <div class="list-head">
+        <div class="list-label" id="listLabel">បញ្ជីហាង / 店一覧</div>
+        <select class="sort-sel" id="selSort"></select>
+      </div>
       <div id="listBody">
         <div class="empty" id="listEmpty">…</div>
       </div>
@@ -1164,6 +1171,11 @@ var STR = {
   // ↓ 2026-10-20 訪問支援（検索・近い順・現在地・商談計算）。Panha 校閲済み（Run Kosal の native check 前・provisional）
   search:      'ស្វែងរកឈ្មោះហាង / 店名で検索',
   nearBtn:     '🧭 ជិតបំផុត / 近い順',
+  // 並べ替え（2026-12-17）。Panha 校閲済み
+  sortLabel:   'តម្រៀបតាម / 並べ替え',
+  sortRecent:  '📅 ចុះជួបថ្មីបំផុត / 訪問が新しい順',
+  sortOldest:  '⏳ ខានចុះជួបយូរបំផុត / 訪問が古い順',
+  sortReact:   '👍 ការឆ្លើយតបល្អបំផុត / 反応がいい順',
   hereBtn:     '📍 ទីតាំងខ្ញុំ / 現在地',
   hereFail:    'មិនអាចយកទីតាំងបានទេ / 現在地を取得できません',
   noMatch:     'រកមិនឃើញហាងទេ / 店が見つかりません',
@@ -1288,7 +1300,7 @@ var editingVisitId = null;    // edit 時の対象訪問
 var selectedReaction = '';
 var selectedStatus = '';
 var map = null, mapMarkers = [];
-var hereGps = null, hereGpsAt = 0, meMarker = null, nearMode = false, favMode = false;
+var hereGps = null, hereGpsAt = 0, meMarker = null, favMode = false;
 // お気に入り（2026-11-07 Daisuke「お気に入り登録は出来るといいな」）。そのスマホだけに覚える（サーバーには送らない）
 var FAV_KEY = 'sl_fav_v1', favIds = {};
 try { (JSON.parse(localStorage.getItem(FAV_KEY) || '[]') || []).forEach(function(id) { favIds[id] = true; }); } catch (e) {}
@@ -1686,6 +1698,31 @@ function renderFollow() {
   });
 }
 
+// ── 並べ替え（2026-12-17 Daisuke「訪問日が近い日とかソートできるように」「他にあったほうがいいソートも」） ──
+// near＝近い順（いつもの順） / recent＝訪問が新しい順 / oldest＝訪問が古い順（しばらく行っていない店） / react＝反応がいい順（A→D）
+// 選んだ順はそのスマホに残る。訪問日・反応が無い店はいつも後ろ。同じ順位の店は訪問が新しい順
+var SORT_KEY = 'sl_sort_v1', SORT_MODES = ['near', 'recent', 'oldest', 'react'];
+var sortMode = (function() { var v = lsGet(SORT_KEY, 'near'); return SORT_MODES.indexOf(v) >= 0 ? v : 'near'; })();
+function setSortMode(m, keep) {
+  sortMode = m;
+  document.getElementById('selSort').value = m;
+  if (keep) lsSet(SORT_KEY, m);
+}
+function sortShops(rows, mode, gps) {
+  if (mode === 'near' && !gps) return rows; // 現在地が取れるまでは届いた順のまま
+  var byRecent = function(a, b) { return String(b.lastVisit || '').localeCompare(String(a.lastVisit || '')); };
+  var key = function(s) { // 小さいほど上。null＝後ろ
+    if (mode === 'near') return (s.lat === null || s.lng === null) ? null : distMeters(gps.lat, gps.lng, s.lat, s.lng);
+    if (mode === 'react') { var i = 'ABCD'.indexOf(s.lastReaction || '-'); return i < 0 ? null : i; }
+    return s.lastVisit ? String(s.lastVisit) : null;
+  };
+  return rows.map(function(s, i) { return { s: s, k: key(s), i: i }; }).sort(function(a, b) {
+    if (a.k === null || b.k === null) { if (a.k !== b.k) return a.k === null ? 1 : -1; }
+    else if (a.k !== b.k) { var c = a.k < b.k ? -1 : 1; return mode === 'recent' ? -c : c; }
+    return byRecent(a.s, b.s) || a.i - b.i;
+  }).map(function(x) { return x.s; });
+}
+
 function renderShopList() {
   var body = document.getElementById('listBody');
   body.innerHTML = '';
@@ -1701,11 +1738,7 @@ function renderShopList() {
     if (favMode && !isFav(s.shopId)) return false;
     return !q || (s.shopName + ' ' + (s.phone || '') + ' ' + (s.ownerName || '') + ' ' + (s.address || '')).toLowerCase().indexOf(q) >= 0;
   });
-  if (nearMode && hereGps) {
-    rows = rows.map(function(s) {
-      return { s: s, d: (s.lat === null || s.lng === null) ? Infinity : distMeters(hereGps.lat, hereGps.lng, s.lat, s.lng) };
-    }).sort(function(a, b) { return a.d - b.d; }).map(function(x) { return x.s; });
-  }
+  rows = sortShops(rows, sortMode, hereGps);
   if (!rows.length) { renderListError(STR.noMatch); return; }
   rows.forEach(function(s) {
     var card = document.createElement('div');
@@ -3285,11 +3318,17 @@ document.querySelector('.due-row').addEventListener('click', function(e) {
 
 // 文言の流し込み（2026-10-20 追加分）
 document.getElementById('shopSearch').placeholder = STR.search;
-document.getElementById('btnNear').textContent = STR.nearBtn;
+[['near', STR.nearBtn], ['recent', STR.sortRecent], ['oldest', STR.sortOldest], ['react', STR.sortReact]].forEach(function(o) {
+  var op = document.createElement('option');
+  op.value = o[0]; op.textContent = o[1];
+  document.getElementById('selSort').appendChild(op);
+});
+document.getElementById('selSort').setAttribute('aria-label', STR.sortLabel);
+setSortMode(sortMode);
 document.getElementById('btnHere').textContent = STR.hereBtn;
 // 施設の業種名の km を流し込む（Panha 校閲済み）
 SHOP_TYPES.forEach(function(t) { if (t.kmKey && FAC_KM[t.kmKey]) t.km = FAC_KM[t.kmKey]; else if (t.kmKey) t.km = t.jp; });
-// ☆ = お気に入りの店だけ表示（一覧と地図）。近い順と一緒に使える
+// ☆ = お気に入りの店だけ表示（一覧と地図）。並べ替えと一緒に使える
 document.getElementById('btnFav').addEventListener('click', function() {
   favMode = !favMode;
   this.className = 'near-btn' + (favMode ? ' on' : '');
@@ -3309,11 +3348,16 @@ document.getElementById('btnShopFav').addEventListener('click', function() {
   renderShopFav(); renderShopList(); refreshMapMarkers();
 });
 document.getElementById('shopSearch').addEventListener('input', renderShopList);
-document.getElementById('btnNear').addEventListener('click', function() {
-  if (nearMode) { nearMode = false; this.className = 'near-btn'; renderShopList(); return; }
-  var b = this;
-  var on = function() { nearMode = true; b.className = 'near-btn on'; renderShopList(); refreshMapMarkers(); };
-  if (hereGps) on(); else hereThen(on);
+document.getElementById('selSort').addEventListener('change', function() {
+  var before = sortMode, want = this.value;
+  if (want !== 'near' || hereGps) { setSortMode(want, true); renderShopList(); return; }
+  setSortMode('near');
+  toast(STR.gpsGetting);
+  locateHere(function(ok) {
+    if (sortMode !== 'near') return; // 待っている間に別の順を選んだ
+    if (!ok) { setSortMode(before); toast('⚠️ ' + STR.hereFail, 'err'); return; }
+    setSortMode('near', true); renderShopList(); refreshMapMarkers();
+  });
 });
 document.getElementById('btnHere').addEventListener('click', function() {
   hereThen(function() { if (map) map.setView([hereGps.lat, hereGps.lng], 16); renderShopList(); });
@@ -3553,10 +3597,9 @@ Promise.all([
   (currentChatId && GAS_URL) ? loadShops() : null
 ]).then(function() {
   flushOutbox();
-  // 現場では「いまいる所から近い順」が一番使う。位置が取れたら自動で近い順にする（もう一度押せば解除）
+  // 現場では「いまいる所から近い順」が一番使うので、選んでいない人は近い順。位置が取れたら並べ直す（別の順を選んだ人は距離だけ出る）
   locateHere(function(ok) {
-    if (!ok || nearMode) return;
-    nearMode = true; document.getElementById('btnNear').className = 'near-btn on';
+    if (!ok) { if (sortMode === 'near') { setSortMode('recent'); renderShopList(); } return; } // 位置が取れない時だけ、その場で新しい順に（保存はしない）
     renderShopList(); refreshMapMarkers();
   });
 });
