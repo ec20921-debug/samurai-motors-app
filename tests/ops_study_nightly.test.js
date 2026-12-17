@@ -6,7 +6,7 @@
  *   - 23:00〜23:29（プノンペン）だけ。1人1通・同じ日に2通送らない
  *   - NYUMON・DOJO・日本語アプリを1通に。ページは日本語の名前・まちがえた問題は問題文と正しい答え・「わかりにくい」・次のおすすめ1つ
  *   - 0問なら「読むだけ」。勉強しなかった人・日は送らない。「終えました（20分さわっていません）」は使わない
- *   - 送れなければ3回まで。止める（STUDY_NIGHT_ON=0）
+ *   - 送れなければ3回まで。止める（STUDY_NIGHT_ON=0）・ふだんは止まっている（STUDY_NIGHT_ON が無い＝送らない・2026-12-14〜）
  *   - 旧の通知：記録を受けても「回」の印を付けない・日本語アプリの「今日はここまで」はふだん送らない
  * 名前・番号・スタッフID は架空（実在のスタッフの記録は使わない）
  */
@@ -51,7 +51,8 @@ const book = (sheets) => ({ getSheetByName: (n) => sheets.find((s) => s.name ===
 // 架空の3人：はる（NYUMON と日本語）・そら（NYUMON だけ・読むだけ）・うみ（日本語だけ・きょうは勉強なし）
 function makeCtx(opts) {
   opts = opts || {};
-  const props = Object.assign({ STUDY_TOPIC_ID: '55', TRAINING_LINK_SECRET: 'test-secret' }, opts.props || {});
+  // 2026-12-14〜 夜の通知はふだん止まっている（STUDY_NIGHT_ON='1' の時だけ）。ここでは動く形を試す
+  const props = Object.assign({ STUDY_TOPIC_ID: '55', TRAINING_LINK_SECRET: 'test-secret', STUDY_NIGHT_ON: '1' }, opts.props || {});
   const trn = [
     new Sheet('人', [['番号', 'スタッフID', '名前', '有効', '教える人', 'メモ', 'DOJO'], ['1', 'STAFF-901', 'はる', 'TRUE', '', '', 'TRUE'], ['2', 'STAFF-902', 'そら', 'TRUE', '', '', '']]),
     new Sheet('記録', [HEAD].concat(opts.trnRows || []))
@@ -190,6 +191,12 @@ test('送れなければ次の1分でもう一度（3回まで）', () => {
 
 test('止める（STUDY_NIGHT_ON=0）', () => {
   const t = makeCtx(Object.assign(sample(), { props: { STUDY_NIGHT_ON: '0' } }));
+  assert.equal(t.tick('2026-12-12T23:00:00+07:00').length, 0);
+  assert.equal(t.sent.length, 0);
+});
+
+test('ふだんは止まっている：STUDY_NIGHT_ON が無ければ23時に送らない（2026-12-14〜 朝9時の1通に）', () => {
+  const t = makeCtx(Object.assign(sample(), { props: { STUDY_NIGHT_ON: null } }));
   assert.equal(t.tick('2026-12-12T23:00:00+07:00').length, 0);
   assert.equal(t.sent.length, 0);
 });
