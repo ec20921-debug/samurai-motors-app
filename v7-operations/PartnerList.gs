@@ -8,7 +8,7 @@
  *
  * 【一覧】名鑑がログイン中の人の通行証を付けて action=portal_partners を呼ぶ → 役割を確かめる → 全部・経営だけに返す
  *   元は v7 Database（店マスター・営業ログ・ヒアリングメモ・Bot連携）。読むだけ。電話・チャットID・連携コードは返さない
- *   状態: 提携中＝Bot連携が「連携済」／提携準備中＝「待機中」か、店マスターが「提携済」なのに連携がまだの店／訪問済み＝それ以外で訪問あり
+ *   状態: 提携中＝Bot連携が「連携済」か、連携の行が無くて店マスターが「提携済」の店（例: Only1Service・2026-12-17 Daisuke 確認）／提携準備中＝「待機中」／訪問済み＝それ以外で訪問あり
  *   出さない: サンプル・個人提携・まだ訪問していない見込み。同じ店の二重登録（店名と電話が同じ）は1つにまとめる
  *
  * 【知らせ】毎週月曜 9:00〜9:29（プノンペン）に「提携先」トピックへ1通（無い・送れない時は日報のトピック）
@@ -87,7 +87,7 @@ function partnersBuild_(shops, visits, notes, links, today) {
     const kind = String(r['提携種別'] || '').trim();
     if (kind === '個人提携') return;
     const link = linkState[id] || '';
-    const state = link === '連携済' ? 'partner' : (link === '待機中' || status === '提携済') ? 'onboarding' : 'visited';
+    const state = link === '連携済' ? 'partner' : link === '待機中' ? 'onboarding' : status === '提携済' ? 'partner' : 'visited';
     const v = lastVisit[id], n = lastNote[id];
     const last = formatSalesLogDateCell_(r['最終訪問日']).substring(0, 10) || (v ? v.datetime.substring(0, 10) : '');
     if (state === 'visited' && !last) return;   // まだ訪問していない見込み
@@ -98,7 +98,7 @@ function partnersBuild_(shops, visits, notes, links, today) {
     const types = kind === '飲食店' ? ['飲食店'] : String(r['業種'] || '').split(',').map(function (s) { return s.trim(); }).filter(function (s) { return s; });
     const num = function (x) { const k = Number(x); return isFinite(k) && k !== 0 ? Math.round(k * 1e5) / 1e5 : null; };
     const shop = {
-      id: id, name: partnersName_(r['店名']), types: types, state: state, lastVisit: last,
+      id: id, name: partnersName_(r['店名']), types: types, state: state, linked: link === '連携済', lastVisit: last,
       days: last ? partnersDays_(last, today) : null, visits: Number(r['訪問回数']) || 0,
       reaction: String(r['最新反応'] || ''), memo: partnersMemo_(memo),
       next: v ? String(v.nextAction || '') : '', due: v ? String(v.nextDue || '') : '',
