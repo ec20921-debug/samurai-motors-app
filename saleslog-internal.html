@@ -1703,6 +1703,7 @@ function renderFollow() {
 // 選んだ順はそのスマホに残る。訪問日・反応が無い店はいつも後ろ。同じ順位の店は訪問が新しい順
 var SORT_KEY = 'sl_sort_v1', SORT_MODES = ['near', 'recent', 'oldest', 'react'];
 var sortMode = (function() { var v = lsGet(SORT_KEY, 'near'); return SORT_MODES.indexOf(v) >= 0 ? v : 'near'; })();
+var sortPicked = false; // 使う人が自分で選んだ（起動時の自動の切り替えは、もうしない）
 function setSortMode(m, keep) {
   sortMode = m;
   document.getElementById('selSort').value = m;
@@ -3350,6 +3351,7 @@ document.getElementById('btnShopFav').addEventListener('click', function() {
 document.getElementById('shopSearch').addEventListener('input', renderShopList);
 document.getElementById('selSort').addEventListener('change', function() {
   var before = sortMode, want = this.value;
+  sortPicked = true;
   if (want !== 'near' || hereGps) { setSortMode(want, true); renderShopList(); return; }
   setSortMode('near');
   toast(STR.gpsGetting);
@@ -3599,7 +3601,7 @@ Promise.all([
   flushOutbox();
   // 現場では「いまいる所から近い順」が一番使うので、選んでいない人は近い順。位置が取れたら並べ直す（別の順を選んだ人は距離だけ出る）
   locateHere(function(ok) {
-    if (!ok) { if (sortMode === 'near') { setSortMode('recent'); renderShopList(); } return; } // 位置が取れない時だけ、その場で新しい順に（保存はしない）
+    if (!ok) { if (sortMode === 'near' && !sortPicked) { setSortMode('recent'); renderShopList(); } return; } // 位置が取れない時だけ、その場で新しい順に（保存はしない）
     renderShopList(); refreshMapMarkers();
   });
 });
