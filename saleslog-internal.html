@@ -2724,7 +2724,7 @@ function renderTimeline() {
         (o.lat !== null && o.lat !== undefined ? ' · GPS' : '') + ' <span class="badge ' + cls + '">' + esc(o.reaction || '—') + '</span>' +
         (o.reaction ? '<span>' + esc(REACT_LABELS[o.reaction] || '') + '</span>' : '') + '</div>' +
         (o.reactionLog ? '<div class="tl-log">🔁 ' + esc(o.reactionLog) + '</div>' : '') +
-        (o.memo ? '<div>' + esc(o.memo) + '</div>' : '') +
+        ((o.memoShow === undefined ? o.memo : o.memoShow) ? '<div>' + esc(o.memoShow === undefined ? o.memo : o.memoShow) + '</div>' : '') +
         (o.nextAction || o.nextDue ? '<div class="vnext">⏰ ' + esc(o.nextDue ? o.nextDue.substring(5).replace('-', '/') + ' ' : '') + '<span>' + esc(o.nextAction || '') + '</span></div>' : '') +
         '</div></div>';
     }
