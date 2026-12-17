@@ -122,8 +122,9 @@ function partnersJobRows_(ss) {
  * @param {Array} links  Bot連携の行（状態だけ使う）
  * @param {string} today 'yyyy-MM-dd'（プノンペン）
  * @param {Array} jobRows 作業記録の行（無くてもよい）
+ * @param {Object} groups partnersGroups_ の結果（無くてもよい）
  */
-function partnersBuild_(shops, visits, notes, links, today, jobRows) {
+function partnersBuild_(shops, visits, notes, links, today, jobRows, groups) {
   const jobs = partnersJobs_(jobRows || []);
   const linkState = {};   // 同じ店に2行あれば「連携済」を優先
   links.forEach(function (r) {
@@ -157,7 +158,8 @@ function partnersBuild_(shops, visits, notes, links, today, jobRows) {
       reaction: String(r['最新反応'] || ''), memo: partnersMemo_(memo),
       next: v ? String(v.nextAction || '') : '', due: v ? String(v.nextDue || '') : '',
       lat: num(r['緯度']), lng: num(r['経度']), extHold: PARTNERS_EXT_HOLD_.indexOf(id) >= 0,
-      demos: (jobs[id] || { demos: [] }).demos.slice(), paidJobs: (jobs[id] || { paid: [] }).paid.slice(), closed: status === '見送り'
+      demos: (jobs[id] || { demos: [] }).demos.slice(), paidJobs: (jobs[id] || { paid: [] }).paid.slice(), closed: status === '見送り',
+      group: (groups || {})[id] || null
     };
     // 同じ店の二重登録は1つに（提携に近いほう → 新しく訪問したほう を残す）
     const key = shop.name.toLowerCase().replace(/[\s()]/g, '') + '|' + String(r['電話'] || '').replace(/\D/g, '');
@@ -167,6 +169,7 @@ function partnersBuild_(shops, visits, notes, links, today, jobRows) {
     const p = out[prev];
     p.demos = shop.demos = p.demos.concat(shop.demos);
     p.paidJobs = shop.paidJobs = p.paidJobs.concat(shop.paidJobs);
+    p.group = shop.group = p.group || shop.group;
     p.extHold = shop.extHold = p.extHold || shop.extHold;   // 片方でも「社外に出さない」なら、残すほうにも引き継ぐ
     if (rank[shop.state] < rank[p.state] || (shop.state === p.state && shop.lastVisit > p.lastVisit)) out[prev] = shop;
   });
@@ -222,6 +225,20 @@ function followUpPick_(list, sent, today) {
   return onboard.concat([lead], near.slice(0, room - 1));
 }
 
+/**
+ * 提携店の Telegram グループの様子（v7 Database「グループの状況」・2026-12-17 Daisuke「その内容も訪問・提携先に入れて」）
+ * 会話を読んだ Claude が1店1行で書く。ここは読むだけ。行が無い店は付けない
+ */
+function partnersGroups_(rows) {
+  const out = {};
+  rows.forEach(function (r) {
+    const id = String(r['shop_id'] || '').trim(), txt = function (k) { return String(r[k] || '').replace(/\s+/g, ' ').trim().substring(0, 300); };
+    const day = function (k) { return formatSalesLogDateCell_(r[k]).replace(/\//g, '-').substring(0, 10); };
+    if (id && txt('今の状況')) out[id] = { now: txt('今の状況'), next: txt('次にやること'), pay: txt('入金'), last: day('最後の会話'), checked: day('確かめた日') };
+  });
+  return out;
+}
+
 /** v7 Database を読んで一覧を作る */
 function partnersRead_(today) {
   const ss = getSalesLogSs_();
@@ -230,11 +247,13 @@ function partnersRead_(today) {
   if (!shops.length) throw new Error('店マスターを読めません');
   let jobRows = [];
   try { jobRows = partnersJobRows_(ss); } catch (e) { Logger.log('⚠️ 作業記録を読めないので、施工の中身なしで作る: ' + e); }
+  let groups = {};
+  try { groups = partnersGroups_(rows('グループの状況')); } catch (e) { Logger.log('⚠️ グループの状況を読めないので、なしで作る: ' + e); }
   const visits = rows(SALESLOG_SHEET_NAME).map(visitRowToApi_);
   const notes = rows(NOTES_SHEET_NAME).map(function (o) {
     return { shopId: String(o['shop_id'] || ''), datetime: formatSalesLogDateCell_(o['日時']), text: String(o['内容'] || '').trim() };
   });
-  return partnersBuild_(shops, visits, notes, rows('Bot連携'), today, jobRows);
+  return partnersBuild_(shops, visits, notes, rows('Bot連携'), today, jobRows, groups);
 }
 
 /**

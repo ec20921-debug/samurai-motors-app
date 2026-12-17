@@ -16,7 +16,7 @@ const shop = (id, o) => Object.assign({ shop_id: id, '店名': 'Shop ' + id, '�
 function make(opts) {
   opts = Object.assign({ role: 'admin', u: '1', hm: '09:05', today: '2026-12-21', shops: [], visits: [], notes: [], links: [], props: {}, send: () => ({ ok: true }) }, opts || {});
   const props = Object.assign({}, opts.props), sent = [], cache = {};
-  const sheets = { '店マスター': opts.shops, '営業ログ': opts.visits, 'ヒアリングメモ': opts.notes, 'Bot連携': opts.links };
+  const sheets = { '店マスター': opts.shops, '営業ログ': opts.visits, 'ヒアリングメモ': opts.notes, 'Bot連携': opts.links, 'グループの状況': opts.groups };
   const JH = ['作業状態', '開始時刻', '車種', 'サービス', '支払区分', '提携店ID'], jobs = [JH].concat((opts.jobs || []).map((o) => JH.map((h) => o[h] || '')));
   const jobSheet = { getLastRow: () => jobs.length, getLastColumn: () => JH.length, getRange: (r, c, n, w) => ({ getValues: () => jobs.slice(r - 1, r - 1 + n).map((x) => x.slice(c - 1, c - 1 + w)) }) };
   const ctx = {
@@ -154,4 +154,12 @@ test('メモ: クメール語＋日本語の組がいくつ並んでいても、
   assert.equal(ctx.partnersMemo_('កខ\n日本語\n後で電話'), '後で電話');
   assert.equal(ctx.partnersMemo_('កខ'), 'កខ');
   assert.equal(ctx.partnersMemo_('彼は日本語が話せます'), '彼は日本語が話せます');
+});
+
+test('グループの様子: 行がある店だけに付く。二重登録をまとめても残る。タブが無くても一覧は出る', () => {
+  const row = { shop_id: 'A', '店名': 'x', '最後の会話': '2026/12/16', '今の状況': '話が\n進んでいる', '次にやること': '訪問', '入金': '10$ 待ち', '確かめた日': '2026-12-17' };
+  const shops = [shop('A', { '店名': 'Z' }), shop('A2', { '店名': 'Z', '最終訪問日': '2026-12-01' }), shop('B')];
+  const r = plain(make({ shops, groups: [row, { shop_id: 'B', '今の状況': '' }] }).ctx.portalPartners_({}));
+  assert.deepEqual(r.shops.map((s) => [s.id, s.group]), [['A2', { now: '話が 進んでいる', next: '訪問', pay: '10$ 待ち', last: '2026-12-16', checked: '2026-12-17' }], ['B', null]]);
+  assert.deepEqual(plain(make({ shops: [shop('A')] }).ctx.portalPartners_({})).shops.map((s) => s.group), [null]);
 });
