@@ -150,5 +150,8 @@ test('店名・メモの記号は文字として出す／候補が無い週は�
 test('メモ: クメール語＋日本語の組がいくつ並んでいても、日本語の部分だけをつなぐ', () => {
   const { ctx } = make();
   assert.equal(ctx.partnersMemo_('🇰🇭 ភាសាខ្មែរ\n\nកខគ\n\n🇯🇵 日本語\n\n1つめ\n\nភាសាខ្មែរ（クメール語）\n\nឃង\n\n日本語（日報用）\n\n2つめ'), '1つめ 2つめ');
+  assert.equal(ctx.partnersMemo_('反応よかった\n\n🇰🇭 ភាសាខ្មែរ\n\nកខ\n\n🇯🇵 日本語\n\n後で電話'), '反応よかった 後で電話');
+  assert.equal(ctx.partnersMemo_('កខ\n日本語\n後で電話'), '後で電話');
+  assert.equal(ctx.partnersMemo_('កខ'), 'កខ');
   assert.equal(ctx.partnersMemo_('彼は日本語が話せます'), '彼は日本語が話せます');
 });

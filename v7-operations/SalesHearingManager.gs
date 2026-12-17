@@ -227,19 +227,22 @@ function salesNoteCreate(chatId, p) {
   const n = salesNotesAppend_(String(p.shopId), String(shop.obj['店名'] || ''), staff, p.texts, visit ? visit.obj['visit_id'] : p.visitId, p.gps, p.clientId);
   if (!n) return { ok: false, error: 'EMPTY_NOTE' };
   try {
-    const text = (Array.isArray(p.texts) ? p.texts : [p.texts]).map(function(t) { return String(t || '').trim().substring(0, NOTES_MAX_LEN); })
-      .filter(function(t) { return t; }).slice(0, NOTES_MAX_PER_SAVE).join('\n\n');
-    salesVisitMemoSync_(String(p.shopId), text, '', { ownerName: String(shop.obj['オーナー名'] || ''), phone: String(shop.obj['電話'] || '') }, visit);
+    salesVisitMemoSync_(String(p.shopId), salesNoteTexts_(p.texts).join('\n\n'), '', { ownerName: String(shop.obj['オーナー名'] || ''), phone: String(shop.obj['電話'] || '') }, visit);
   } catch (e) { Logger.log('⚠️ salesVisitMemoSync_: ' + e); }
   return { ok: true, added: n, notes: salesNotesForShop_(p.shopId) };
 }
 
-/** 空でないメモだけを書き足し、足した件数を返す */
-function salesNotesAppend_(shopId, shopName, staff, texts, visitId, gps, clientId) {
-  const list = (Array.isArray(texts) ? texts : [texts])
-    .map(function(t) { return String(t || '').trim(); })
+/** 保存する形のメモ（空は除く・1件1000字・20件まで）。ヒアリングメモと営業ログで同じ文にするため、ここで1回だけ整える */
+function salesNoteTexts_(texts) {
+  return (Array.isArray(texts) ? texts : [texts])
+    .map(function(t) { return String(t || '').trim().substring(0, NOTES_MAX_LEN).trim(); })
     .filter(function(t) { return t; })
     .slice(0, NOTES_MAX_PER_SAVE);
+}
+
+/** 空でないメモだけを書き足し、足した件数を返す */
+function salesNotesAppend_(shopId, shopName, staff, texts, visitId, gps, clientId) {
+  const list = salesNoteTexts_(texts);
   if (!list.length) return 0;
   const g = normalizeSalesLogGps_(gps);
   const sheet = getNotesSheet_();
@@ -251,7 +254,7 @@ function salesNotesAppend_(shopId, shopName, staff, texts, visitId, gps, clientI
       'shop_id': shopId,
       '店名': shopName,
       '記録者': staff.nameJp || staff.nameEn || '',
-      '内容': t.substring(0, NOTES_MAX_LEN),
+      '内容': t,
       'visit_id': String(visitId || ''),
       '緯度': g ? g.lat : '',
       '経度': g ? g.lng : '',

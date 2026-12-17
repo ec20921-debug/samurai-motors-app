@@ -254,8 +254,8 @@ function salesLogCreate(chatId, p) {
 
   // メモは営業ログを見れば全部分かるように、一緒に書いたヒアリングメモと、訪問を押す前に書いたメモもこの行に入れる（2026-12-17）
   let visitMemo = String(p.memo || '');
-  (Array.isArray(p.notes) ? p.notes : []).forEach(function(t) { const m = mergeVisitMemo_(visitMemo, t, ''); if (m !== null) visitMemo = m; });
-  const early = salesPendingMemoTake_(shopId, nowStr);
+  salesNoteTexts_(p.notes).forEach(function(t) { const m = mergeVisitMemo_(visitMemo, t, ''); if (m !== null) visitMemo = m; });
+  const early = salesPendingMemoGet_(shopId, nowStr);
   if (early) { const m = mergeVisitMemo_(visitMemo, early, ''); if (m !== null) visitMemo = m; }
 
   // 同一秒の同時投稿でも衝突しないよう UUID 断片を付与
@@ -279,6 +279,7 @@ function salesLogCreate(chatId, p) {
     'client_id':    String(p.clientId || '').trim().substring(0, 80)
   });
 
+  if (early) salesPendingMemoClear_(shopId, nowStr);   // 行に書けてから消す
   refreshShopAggregates_(shopId);
   // 訪問記録と一緒に書いたヒアリングメモ（何件でも・任意）。失敗しても訪問記録は成功のまま
   let notesAdded = 0;
@@ -436,12 +437,13 @@ function salesPendingMemoPut_(shopId, text, was) {
   const memo = mergeVisitMemo_(cache.get(key) || '', text, was);
   if (memo !== null) cache.put(key, memo, 6 * 60 * 60);
 }
-function salesPendingMemoTake_(shopId, nowStr) {
-  try {
-    const cache = CacheService.getScriptCache(), key = salesPendingMemoKey_(shopId, nowStr), memo = cache.get(key) || '';
-    if (memo) cache.remove(key);
-    return memo;
-  } catch (e) { Logger.log('⚠️ salesPendingMemoTake_: ' + e); return ''; }
+function salesPendingMemoGet_(shopId, nowStr) {
+  try { return CacheService.getScriptCache().get(salesPendingMemoKey_(shopId, nowStr)) || ''; }
+  catch (e) { Logger.log('⚠️ salesPendingMemoGet_: ' + e); return ''; }
+}
+function salesPendingMemoClear_(shopId, nowStr) {
+  try { CacheService.getScriptCache().remove(salesPendingMemoKey_(shopId, nowStr)); }
+  catch (e) { Logger.log('⚠️ salesPendingMemoClear_: ' + e); }
 }
 
 // ====== v1 → v2 自動移行 ======

@@ -181,10 +181,17 @@ function partnersBuild_(shops, visits, notes, links, today, jobRows) {
 /** メモは日本語の部分があればそこだけにして、1行・長すぎない形に（クメール語と日本語を並べて書いてあることが多い） */
 function partnersMemo_(text) {
   let s = String(text || '');
-  // 1つの訪問に「クメール語＋日本語」の組が何件か並ぶことがあるので、日本語の部分を全部つなぐ
-  const re = /(?:🇯🇵\s*)?日本語(?:（[^）]*）)?[ \t]*\n([\s\S]*?)(?=\n\s*(?:🇰🇭\s*)?ភាសាខ្មែរ|$)/g, ja = [];
-  for (let m = re.exec(s); m; m = re.exec(s)) if (m[1].trim()) ja.push(m[1].trim());
-  if (ja.length) s = ja.join(' ');
+  // 1つの訪問に「クメール語＋日本語」の組が何件か並んだり、見出しの無いふつうのメモが混ざったりする。
+  // 「日本語」の見出しがある時は、クメール語の部分だけを抜いて、残りを全部つなぐ
+  const keep = [];
+  let part = '', hasJa = false;
+  s.split(/\r?\n/).forEach(function (line) {
+    if (/^\s*(?:🇯🇵\s*)?日本語(?:（[^）]*）)?\s*$/.test(line)) { part = 'ja'; hasJa = true; return; }
+    if (/^\s*(?:🇰🇭\s*)?ភាសាខ្មែរ/.test(line)) { part = 'km'; return; }
+    if (part === 'km' || (!part && /[\u1780-\u17ff]/.test(line) && !/[ぁ-んァ-ヶ一-龠]/.test(line))) return;
+    keep.push(line);
+  });
+  if (hasJa && keep.join('').trim()) s = keep.join(' ');
   return s.replace(/\s+/g, ' ').trim().substring(0, 400);
 }
 

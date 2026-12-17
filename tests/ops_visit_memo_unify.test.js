@@ -105,6 +105,13 @@ test('新規登録と一緒に書いたメモは全部、営業ログの行に�
   assert.equal(t.log.obj(1)['電話'], '012000222');
 });
 
+test('1000字を超えるメモも、営業ログとヒアリングメモで同じ文になり、画面で二重に出ない', () => {
+  const t = make(), long = 'あ'.repeat(1500);
+  t.ctx.salesLogCreate('1', { shopName: 'Demo Auto', notes: [long] });
+  assert.equal(t.log.obj(1)['メモ'], t.notes.obj(1)['内容']);
+  assert.equal(t.ctx.visitMemoWithoutNotes_(t.log.obj(1)['メモ'], [{ text: t.notes.obj(1)['内容'] }]), '');
+});
+
 test('画面用: ヒアリングメモと同じ文だけ抜く。短いメモは別の文の一部を消さない', () => {
   const { ctx } = make();
   assert.equal(ctx.visitMemoWithoutNotes_('社長は不在\n\n1週間後に電話', [{ text: '1週間後に電話' }]), '社長は不在');
