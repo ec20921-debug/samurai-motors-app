@@ -187,7 +187,7 @@ function partnersMemo_(text) {
   let part = '', hasJa = false;
   s.split(/\r?\n/).forEach(function (line) {
     if (/^\s*(?:🇯🇵\s*)?日本語(?:（[^）]*）)?\s*$/.test(line)) { part = 'ja'; hasJa = true; return; }
-    if (/^\s*(?:🇰🇭\s*)?ភាសាខ្មែរ/.test(line)) { part = 'km'; return; }
+    if (/^\s*(?:🇰🇭\s*)?(?:ភាសា[\u1780-\u17ff]*\s*(?:（[^）]*）)?|クメール語)\s*$/.test(line)) { part = 'km'; return; }
     if (part === 'km' || (!part && /[\u1780-\u17ff]/.test(line) && !/[ぁ-んァ-ヶ一-龠]/.test(line))) return;
     keep.push(line);
   });
