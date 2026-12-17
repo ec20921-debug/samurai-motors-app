@@ -67,6 +67,9 @@ function pollTelegramUpdates() {
   } catch (err) {
     Logger.log('⚠️ tgRelayPingWatch_ error: ' + err);
   }
+
+  // 2026-12-17: 提携店グループの音声を文字にする（VoiceText.gs）。1件 5〜15秒かかるので、いちばん最後に
+  if (typeof voiceTextRunIfDue_ === 'function') voiceTextRunIfDue_();
 }
 
 /**

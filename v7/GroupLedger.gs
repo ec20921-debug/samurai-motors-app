@@ -78,7 +78,7 @@ function ledgerSb_(cfg, method, path, body, prefer) {
       return { ok: false, data: null, code: code };
     }
     var data = null;
-    if (method === 'get') {
+    if (method === 'get' || /return=representation/.test(prefer || '')) {
       try { data = JSON.parse(res.getContentText()); } catch (ignore) { return { ok: false, data: null, code: 0 }; }
     }
     return { ok: true, data: data, code: code };
@@ -218,7 +218,11 @@ function ledgerCaptureGroupMessage_(msg) {
   if (!g) return false;
   var row = ledgerRowFromMessage_(msg, g.shopId);
   if (!row) return false;
-  if (ledgerUpsert_(cfg, [row], false).ok) return true;
+  if (ledgerUpsert_(cfg, [row], false).ok) {
+    // 音声は、このあと毎分の処理が文字にする（VoiceText.gs・2026-12-17。設定が無ければ何も起きない）
+    if (row.kind === 'voice' && typeof voiceTextNudge_ === 'function') voiceTextNudge_();
+    return true;
+  }
   if (!ledgerStashPending_(cfg, row)) {
     Logger.log(LEDGER_LOG_ + '表に書けず、書き直し待ちにも残せなかった（この投稿は残らない） msg=' + row.message_id);
   }
@@ -322,10 +326,17 @@ function ledgerSaveFiles() {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(0)) return out;
   try {
-    return ledgerSaveFilesLocked_(cfg, out);
+    ledgerSaveFilesLocked_(cfg, out);
   } finally {
     try { lock.releaseLock(); } catch (ignore) {}
   }
+  // 音声の文字起こしの取りこぼし・やり直し（VoiceText.gs。ロックを離してから）
+  try {
+    if (typeof voiceTextRun_ === 'function') voiceTextRun_();
+  } catch (e) {
+    Logger.log(LEDGER_LOG_ + '音声の文字起こしに失敗');
+  }
+  return out;
 }
 
 function ledgerSaveFilesLocked_(cfg, out) {
