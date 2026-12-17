@@ -37,7 +37,7 @@ function make(opts) {
   return { ctx, props, sent };
 }
 
-test('状態: 連携済・提携済だけ＝提携中／待機中＝準備中／訪問あり＝訪問済み。サンプル・個人提携・未訪問は出さない', () => {
+test('状態: 連携済＝提携中／待機中・提携済だけ＝準備中／訪問あり＝訪問済み。サンプル・個人提携・未訪問は出さない', () => {
   const { ctx } = make({
     shops: [shop('P'), shop('O'), shop('M', { 'ステータス': '提携済' }), shop('V'), shop('SHOP-SAMPLE-1'), shop('I', { '提携種別': '個人提携' }),
       shop('U', { 'ステータス': '未訪問', '最終訪問日': '' }), shop('R', { '最終訪問日': '', '業種': 'レジデンス' })],
@@ -45,8 +45,7 @@ test('状態: 連携済・提携済だけ＝提携中／待機中＝準備中／
   });
   const r = plain(ctx.portalPartners_({}));
   assert.equal(r.ok, true);
-  assert.deepEqual(r.shops.map((s) => s.id + ':' + s.state), ['P:partner', 'O:onboarding', 'M:partner', 'V:visited', 'R:partner']);
-  assert.deepEqual(r.shops.filter((s) => s.state === 'partner' && !s.linked).map((s) => s.id), ['M']);
+  assert.deepEqual(r.shops.map((s) => s.id + ':' + s.state), ['P:partner', 'O:onboarding', 'M:onboarding', 'V:visited', 'R:partner']);
 });
 
 test('全部・経営だけに返す。電話・チャットID・連携コードは返さない', () => {
