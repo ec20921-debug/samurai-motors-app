@@ -30,7 +30,7 @@ const FOLLOWUP_SENT_PROP_ = 'FOLLOWUP_SENT';       // { shop_id: 知らせた日
 const PARTNERS_EXT_HOLD_ = ['SHOP-20260928-075455-d5ac9359'];
 
 // クメール語は Panha 校閲済み（2026-12-17）
-const FOLLOWUP_KM_ = { title: 'ហាងដែលត្រូវចុះជួបម្តងទៀតសប្តាហ៍នេះ', lead: 'សប្តាហ៍នេះ សូមចុះជួបហាងទាំងនេះម្តងទៀតនៅពេលទំនេរ។', days: 'ចុះជួបចុងក្រោយ {n} ថ្ងៃមុន', onboard: 'កំពុងរៀបចំជាដៃគូ' };
+const FOLLOWUP_KM_ = { title: 'ហាងដែលត្រូវចុះជួបម្តងទៀតសប្តាហ៍នេះ', lead: 'សប្តាហ៍នេះ សូមចុះជួបហាងទាំងនេះម្តងទៀតនៅពេលទំនេរ។', days: 'ចុះជួបចុងក្រោយ {n} ថ្ងៃមុន', onboard: 'កំពុងរៀបចំជាដៃគូ', demo: 'បានសាកល្បងឥតគិតថ្លៃ' };
 
 // 次の一手（2026-12-17 Daisuke「日本側からでも、こうした方がいいっていうのは分かるように」）
 // 記録の中身で決める。上から順に見て、最初に当てはまったもの。AI は使わない（いつも同じ答えになるように）
@@ -40,11 +40,13 @@ const PARTNERS_ADVICE_ = {
   boss:     { ja: '決める人に会える日と時間を聞いて、その日に行く', km: 'សួរថា អ្នកសម្រេចចិត្តជួបបានថ្ងៃណា ម៉ោងប៉ុន្មាន ហើយទៅថ្ងៃនោះ។' },
   wait:     { ja: '連絡を待たずに、こちらから行く。試す車を1台と、日にちを決める', km: 'មិនបាច់រង់ចាំគេទាក់ទងមកទេ ទៅរកគេមុន។ ជ្រើសរថយន្តសាកល្បងចំនួន 1 គ្រឿង និងកំណត់ថ្ងៃ។' },
   nonote:   { ja: '決める人・困っていること・車の台数を聞いて、メモに残す', km: 'សួរថា អ្នកណាជាអ្នកសម្រេចចិត្ត មានបញ្ហាអ្វី និងមានរថយន្តប៉ុន្មាន ហើយកត់ទុកក្នុងកំណត់ចំណាំ។' },
+  demo:     { ja: '無料デモの感想を聞いて、次は有料の1台を決める', km: 'សួរមតិក្រោយការសាកល្បងឥតគិតថ្លៃ ហើយកំណត់រថយន្តចំនួន 1 គ្រឿងបន្ទាប់ ជាសេវាបង់ប្រាក់។' },
   other:    { ja: '前回の話の続きをする。試す車を1台と、日にちを決める', km: 'និយាយបន្តពីរឿងលើកមុន។ ជ្រើសរថយន្តសាកល្បងចំនួន 1 គ្រឿង និងកំណត់ថ្ងៃ។' }
 };
 function partnersAdvice_(s) {
   if (s.state === 'partner' || s.closed || s.reaction === 'D') return '';
   if (s.state === 'onboarding') return 'setup';
+  if (s.demos && s.demos.length) return 'demo';
   if (!s.memo) return 'nonote';
   if (/専属|専門技術者|整備士が|スタッフが十分|間に合わない/.test(s.memo)) return 'overflow';
   if (/上司|社長|オーナー|店長|ថៅកែ|ម្ចាស់/.test(s.memo)) return 'boss';
@@ -62,6 +64,56 @@ function partnersDays_(from, to) {
   return Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000);
 }
 
+// 施工の中身（作業記録「サービス」のコード → 画面に出す名前）
+const PARTNERS_SERVICE_ = { WASH: '洗車', GLASS_3: 'ガラスコーティング（3面＋ドアミラー）', GLASS_ALL: 'ガラスコーティング（全面＋ドアミラー）',
+  HEADLIGHT: 'ヘッドライト磨き（スタンダード）', HEADLIGHT_MAGIC: 'ヘッドライト磨き（SAMURAI MAGIC）', BODY: 'ボディ磨き' };
+function partnersServices_(csv) {
+  return String(csv || '').split(',').map(function (c) { return c.trim(); }).filter(function (c) { return c; })
+    .map(function (c) { return PARTNERS_SERVICE_[c] || c; });
+}
+
+/**
+ * 店ごとの施工（2026-12-17 Daisuke「デモで無料で施工したかどうか、何をしたのかも分かると嬉しい」）
+ * 現場アプリで「お店」を選んで完了した作業だけ。無料＝支払区分 free。車のナンバー・車台番号・金額は返さない
+ */
+function partnersJobs_(rows) {
+  const out = {};
+  rows.forEach(function (r) {
+    const id = String(r['提携店ID'] || '').trim();
+    if (!id || String(r['作業状態'] || '') !== '完了') return;
+    const car = String(r['車種'] || '').split('/')[0].replace(/[(（].*$/, '').trim().substring(0, 40);
+    if (car === 'テスト') return;
+    const date = formatSalesLogDateCell_(r['開始時刻']).replace(/\//g, '-').substring(0, 10);
+    const job = { date: date, car: car, what: partnersServices_(r['サービス']) };
+    const o = out[id] = out[id] || { demos: [], paid: [] };
+    (String(r['支払区分'] || '') === 'free' ? o.demos : o.paid).push(job);
+  });
+  return out;
+}
+
+/** 有料の施工は、件数と中身のまとめだけにする */
+function partnersPaid_(jobs) {
+  if (!jobs.length) return null;
+  const n = {};
+  let last = '';
+  jobs.forEach(function (j) { if (j.date > last) last = j.date; j.what.forEach(function (w) { n[w] = (n[w] || 0) + 1; }); });
+  return { count: jobs.length, last: last, what: Object.keys(n).sort(function (a, b) { return n[b] - n[a]; }).map(function (w) { return { name: w, n: n[w] }; }) };
+}
+
+/** 作業記録のうち使う列だけ読む（v2記録(JSON) が大きいので全部は読まない） */
+function partnersJobRows_(ss) {
+  const sh = ss.getSheetByName('作業記録');
+  if (!sh || sh.getLastRow() < 2) return [];
+  const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String), n = sh.getLastRow() - 1;
+  const rows = [];
+  for (let i = 0; i < n; i++) rows.push({});
+  ['作業状態', '開始時刻', '車種', 'サービス', '支払区分', '提携店ID'].forEach(function (name) {
+    const c = head.indexOf(name);
+    if (c >= 0) sh.getRange(2, c + 1, n, 1).getValues().forEach(function (v, i) { rows[i][name] = v[0]; });
+  });
+  return rows;
+}
+
 /**
  * 店の一覧を作る（シートに触らない・テストしやすい形）
  * @param {Array} shops  店マスターの行（見出しの名前で引ける形）
@@ -69,8 +121,10 @@ function partnersDays_(from, to) {
  * @param {Array} notes  ヒアリングメモ [{shopId, datetime, text}]
  * @param {Array} links  Bot連携の行（状態だけ使う）
  * @param {string} today 'yyyy-MM-dd'（プノンペン）
+ * @param {Array} jobRows 作業記録の行（無くてもよい）
  */
-function partnersBuild_(shops, visits, notes, links, today) {
+function partnersBuild_(shops, visits, notes, links, today, jobRows) {
+  const jobs = partnersJobs_(jobRows || []);
   const linkState = {};   // 同じ店に2行あれば「連携済」を優先
   links.forEach(function (r) {
     const id = String(r['shop_id'] || ''), st = String(r['状態'] || '');
@@ -102,7 +156,8 @@ function partnersBuild_(shops, visits, notes, links, today) {
       days: last ? partnersDays_(last, today) : null, visits: Number(r['訪問回数']) || 0,
       reaction: String(r['最新反応'] || ''), memo: partnersMemo_(memo),
       next: v ? String(v.nextAction || '') : '', due: v ? String(v.nextDue || '') : '',
-      lat: num(r['緯度']), lng: num(r['経度']), extHold: PARTNERS_EXT_HOLD_.indexOf(id) >= 0, closed: status === '見送り'
+      lat: num(r['緯度']), lng: num(r['経度']), extHold: PARTNERS_EXT_HOLD_.indexOf(id) >= 0,
+      demos: (jobs[id] || { demos: [] }).demos.slice(), paidJobs: (jobs[id] || { paid: [] }).paid.slice(), closed: status === '見送り'
     };
     // 同じ店の二重登録は1つに（提携に近いほう → 新しく訪問したほう を残す）
     const key = shop.name.toLowerCase().replace(/[\s()]/g, '') + '|' + String(r['電話'] || '').replace(/\D/g, '');
@@ -110,8 +165,14 @@ function partnersBuild_(shops, visits, notes, links, today) {
     const prev = byName[key];
     if (prev === undefined) { byName[key] = out.length; out.push(shop); return; }
     const p = out[prev];
+    p.demos = shop.demos = p.demos.concat(shop.demos);
+    p.paidJobs = shop.paidJobs = p.paidJobs.concat(shop.paidJobs);
     p.extHold = shop.extHold = p.extHold || shop.extHold;   // 片方でも「社外に出さない」なら、残すほうにも引き継ぐ
     if (rank[shop.state] < rank[p.state] || (shop.state === p.state && shop.lastVisit > p.lastVisit)) out[prev] = shop;
+  });
+  out.forEach(function (s) {
+    s.demos.sort(function (a, b) { return b.date.localeCompare(a.date); });
+    s.paid = partnersPaid_(s.paidJobs); delete s.paidJobs;
   });
   out.forEach(function (s) { s.follow = partnersIsFollow_(s); s.advice = partnersAdvice_(s); });
   return out;
@@ -158,11 +219,13 @@ function partnersRead_(today) {
   const rows = function (name) { const sh = ss.getSheetByName(name); return sh ? readSheetObjects_(sh).map(function (r) { return r.obj; }) : []; };
   const shops = rows(SALESLOG_SHOP_SHEET_NAME);
   if (!shops.length) throw new Error('店マスターを読めません');
+  let jobRows = [];
+  try { jobRows = partnersJobRows_(ss); } catch (e) { Logger.log('⚠️ 作業記録を読めないので、施工の中身なしで作る: ' + e); }
   const visits = rows(SALESLOG_SHEET_NAME).map(visitRowToApi_);
   const notes = rows(NOTES_SHEET_NAME).map(function (o) {
     return { shopId: String(o['shop_id'] || ''), datetime: formatSalesLogDateCell_(o['日時']), text: String(o['内容'] || '').trim() };
   });
-  return partnersBuild_(shops, visits, notes, rows('Bot連携'), today);
+  return partnersBuild_(shops, visits, notes, rows('Bot連携'), today, jobRows);
 }
 
 /**
@@ -188,6 +251,7 @@ function portalPartners_(body) {
   }
 }
 
+function followUpMd_(d) { return Number(d.substring(5, 7)) + '/' + Number(d.substring(8, 10)); }
 function followUpEsc_(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
 /** 知らせの文（Telegram HTML） */
@@ -198,6 +262,7 @@ function followUpText_(picks, total) {
     L.push('');
     L.push((i + 1) + '. <b>' + followUpEsc_(s.name.substring(0, 60)) + '</b>' + (s.state === 'onboarding' ? '　🟡 提携の準備中 / ' + FOLLOWUP_KM_.onboard : ''));
     L.push('　🕒 前回から ' + s.days + '日（' + Number(s.lastVisit.substring(5, 7)) + '/' + Number(s.lastVisit.substring(8, 10)) + '） / ' + FOLLOWUP_KM_.days.replace('{n}', s.days));
+    if (s.demos && s.demos.length) L.push('　🎁 無料デモ済み ' + followUpMd_(s.demos[0].date) + '（' + followUpEsc_(s.demos[0].what.join('・')) + '） / ' + FOLLOWUP_KM_.demo + ' ' + followUpMd_(s.demos[0].date).split('/').reverse().join('/'));   // クメール語は 日/月 の順
     if (s.next) L.push('　➡️ ' + followUpEsc_(s.next.substring(0, 80)) + (s.due ? '（' + followUpEsc_(s.due) + '）' : ''));
     if (s.memo) L.push('　📝 ' + followUpEsc_(s.memo.substring(0, 90)) + (s.memo.length > 90 ? '…' : ''));
     const adv = PARTNERS_ADVICE_[s.advice];

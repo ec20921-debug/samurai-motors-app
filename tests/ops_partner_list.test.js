@@ -17,6 +17,8 @@ function make(opts) {
   opts = Object.assign({ role: 'admin', u: '1', hm: '09:05', today: '2026-12-21', shops: [], visits: [], notes: [], links: [], props: {}, send: () => ({ ok: true }) }, opts || {});
   const props = Object.assign({}, opts.props), sent = [], cache = {};
   const sheets = { '店マスター': opts.shops, '営業ログ': opts.visits, 'ヒアリングメモ': opts.notes, 'Bot連携': opts.links };
+  const JH = ['作業状態', '開始時刻', '車種', 'サービス', '支払区分', '提携店ID'], jobs = [JH].concat((opts.jobs || []).map((o) => JH.map((h) => o[h] || '')));
+  const jobSheet = { getLastRow: () => jobs.length, getLastColumn: () => JH.length, getRange: (r, c, n, w) => ({ getValues: () => jobs.slice(r - 1, r - 1 + n).map((x) => x.slice(c - 1, c - 1 + w)) }) };
   const ctx = {
     console, Logger: { log: () => {} }, OPS_TZ: 'Asia/Phnom_Penh', BOT_TYPE: { INTERNAL: 'internal' },
     SALESLOG_SHOP_SHEET_NAME: '店マスター', SALESLOG_SHEET_NAME: '営業ログ', NOTES_SHEET_NAME: 'ヒアリングメモ',
@@ -25,7 +27,7 @@ function make(opts) {
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => opts.lock !== false, releaseLock: () => {} }) },
     getConfig: () => ({ adminGroupId: '-100', adminPartnerThreadId: '11', adminDailyReportThreadId: '22' }),
-    getSalesLogSs_: () => ({ getSheetByName: (n) => (sheets[n] ? { n } : null) }),
+    getSalesLogSs_: () => ({ getSheetByName: (n) => (n === '作業記録' ? jobSheet : sheets[n] ? { n } : null) }),
     readSheetObjects_: (sh) => sheets[sh.n].map((obj) => ({ obj })),
     visitRowToApi_: (o) => Object.assign({ memo: '', nextAction: '', nextDue: '' }, o),
     formatSalesLogDateCell_: (v) => String(v || ''),
@@ -80,6 +82,21 @@ test('次の一手: 記録の中身で決まる。提携中・断りには出さ
   const r = plain(ctx.portalPartners_({}));
   assert.deepEqual(r.shops.map((s) => s.id + ':' + s.advice), ['O:setup', 'N:nonote', 'S:overflow', 'B:boss', 'W:wait', 'X:other', 'P:', 'D:']);
   assert.ok(r.shops.every((s) => !s.advice || r.advice[s.advice]));
+});
+
+test('施工: 無料デモは日・車・中身、有料は件数だけ。ナンバー・車台番号は返さない。二重登録は足し合わせる', () => {
+  const job = (o) => Object.assign({ '作業状態': '完了', '開始時刻': '2026/09/28 12:58:18', '車種': 'LEXUS CT / 9Z-0000', 'サービス': 'WASH,GLASS_3', '支払区分': 'free', '提携店ID': 'A' }, o);
+  const { ctx } = make({ shops: [shop('A', { '店名': 'Z' }), shop('A2', { '店名': 'Z', '最終訪問日': '2026-11-30' }), shop('N')], jobs: [
+    job(), job({ '提携店ID': 'A2', '開始時刻': '2026/12/05 10:00:00', '車種': 'Kia (VIN12345)', 'サービス': 'HEADLIGHT_MAGIC' }),
+    job({ '支払区分': 'shop', 'サービス': 'BODY' }), job({ '支払区分': 'shop', 'サービス': 'BODY' }), job({ '作業状態': '中断' }), job({ '車種': 'テスト' }), job({ '提携店ID': '' })] });
+  const r = plain(ctx.portalPartners_({})), s = r.shops[0];
+  assert.deepEqual(s.demos, [{ date: '2026-12-05', car: 'Kia', what: ['ヘッドライト磨き（SAMURAI MAGIC）'] }, { date: '2026-09-28', car: 'LEXUS CT', what: ['洗車', 'ガラスコーティング（3面＋ドアミラー）'] }]);
+  assert.deepEqual(s.paid, { count: 2, last: '2026-09-28', what: [{ name: 'ボディ磨き', n: 2 }] });
+  assert.equal(s.advice, 'demo');
+  assert.deepEqual([r.shops[1].demos, r.shops[1].paid], [[], null]);
+  const m = make({ shops: [shop('A')], jobs: [job()] }); m.ctx.maybeSendFollowUp_();
+  assert.match(m.sent[0].text, /無料デモ済み 9\/28（洗車・ガラスコーティング（3面＋ドアミラー）） \/ .* 28\/9\n/);
+  assert.ok(!/9Z-0000|VIN12345|paidJobs/.test(JSON.stringify(r)));
 });
 
 test('候補: 30日以上・提携中でない・断りでない・見送りでない', () => {
