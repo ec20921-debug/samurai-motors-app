@@ -33,7 +33,7 @@ class Sheet {
   getLastRow() { return this.rows.length; }
   getRange(r, c, nr, nc) { return { getValues: () => this.rows.slice(r - 1, r - 1 + nr).map((row) => Array.from({ length: nc }, (_, j) => (row[c - 1 + j] === undefined ? '' : row[c - 1 + j]))) }; }
 }
-const rec = (no, id, type, ref, at) => [at.replace('T', ' ').substring(0, 19), no, id, type, ref, new Date(at + '+07:00').toISOString(), '0.27', 'km', 'x'];
+const rec = (no, id, type, ref, at, v) => [at.replace('T', ' ').substring(0, 19), no, id, type, ref, new Date(at + '+07:00').toISOString(), v || '0.27', 'km', 'x'];
 const DAILY = ['日付', '勉強した分', '回答数', '正解数', '正答率', 'XP', 'ミッション(0-3)', 'ミッション達成', '現場で言えた', '連続日数', 'ランク', '更新'];
 const SELF = ['記録した日時', '勉強した日', '分', 'やり方', '中身', 'メモ（原文）', '日本語訳（自動）', 'コース'];
 const EXAM = ['日時', 'コース', '段階（N5 だけ）', '点', '問題数', '正答率'];
@@ -43,7 +43,7 @@ function makeCtx(opts) {
   opts = opts || {};
   const rows = [HEAD].concat(opts.recs || []);
   const sheets = {
-    '人': new Sheet([['番号', 'スタッフID', '名前', '有効', '教える人', 'メモ'], ['1', 'STAFF-901', 'はる', 'TRUE', 'TRUE', ''], ['2', 'STAFF-006', 'あおい', true, '', ''], ['3', 'STAFF-008', 'そら', 'TRUE', '', '']]),
+    '人': new Sheet([['番号', 'スタッフID', '名前', '有効', '教える人', 'メモ', 'DOJO'], ['1', 'STAFF-901', 'はる', 'TRUE', 'TRUE', '', opts.dojo ? 'TRUE' : ''], ['2', 'STAFF-006', 'あおい', true, '', ''], ['3', 'STAFF-008', 'そら', 'TRUE', '', '']]),
     '記録': new Sheet(rows), '問題': new Sheet([['ID', '単元', '問題（日本語）', '問題（クメール語）', '正しい答え（日本語）', '正しい答え（クメール語）']])
   };
   const nh = Object.assign({}, opts.nihongo || {});
@@ -214,4 +214,46 @@ test('「日別」タブが無い・列が無い人は「読めませんでし�
   assert.ok(!html.includes('そら：'), '読めなかった人に ⚠️ を出さない');
   assert.ok(html.split('👤')[1].includes('NYUMON：記録なし'), 'スタンプだけの日は 0分 と出さない');
   assert.ok(html.includes('はる：この14日、記録がありません'));
+});
+
+// はる＝DOJO がメイン（「人」タブの DOJO が TRUE）。12/9：DOJO 3分・2問（正解1）＋ NYUMON 1分
+const dojoRecs = () => [0, 1, 2].map((i) => rec('1', 'STAFF-901', 'view', 'TIME-1m', '2026-12-09T21:0' + i + ':00', 'dojo-0.14')).concat([
+  rec('1', 'STAFF-901', 'exam_correct', 'DB-1', '2026-12-09T21:01:00', 'dojo-0.14'), rec('1', 'STAFF-901', 'exam_incorrect', 'DB-2', '2026-12-09T21:02:00', 'dojo-0.14')]);
+const haruOf = (html) => html.split('👤')[1];
+
+test('DOJO がメインの人：DOJO の分と問題を出す・NYUMON に足さない・NYUMON はやった日だけ', () => {
+  const s = sample(); s.dojo = true; s.recs.push(...dojoRecs());
+  let h = haruOf(makeCtx(s).ctx.studyDigestSend_(new Date('2026-12-09T09:05:00+09:00'), true));
+  if (process.env.SAMPLE) console.log(h);
+  assert.ok(h.includes('🥋 DOJO：3分やりました・2問（正解 1）'));
+  assert.ok(!h.includes('NYUMON'));
+  s.recs.push(rec('1', 'STAFF-901', 'view', 'TIME-1m', '2026-12-09T22:00:00'));
+  h = haruOf(makeCtx(s).ctx.studyDigestSend_(new Date('2026-12-09T09:05:00+09:00'), true));
+  assert.ok(h.includes('DOJO：3分やりました') && h.includes('NYUMON：1分'));
+});
+
+test('DOJO がメインの人：やっていない日は「やっていません」・日曜は「休み」・開いただけは数えない／ほかの人に DOJO の行は出ない', () => {
+  const s = sample(); s.dojo = true;
+  s.recs.push(rec('1', 'STAFF-901', 'view', 'PAGE-home', '2026-12-09T21:00:00', 'dojo-0.14'));
+  const html = makeCtx(s).ctx.studyDigestSend_(new Date('2026-12-09T09:05:00+09:00'), true);
+  assert.ok(haruOf(html).includes('🥋 DOJO：やっていません') && !haruOf(html).includes('NYUMON'));
+  assert.equal(html.split('DOJO').length, 2, 'DOJO の行は、はるの1行だけ');
+  s.nihongo[NH_B]['日別'] = new Sheet([DAILY, ['2026-12-06', 10]]);
+  assert.ok(haruOf(makeCtx(s).ctx.studyDigestSend_(new Date('2026-12-06T09:05:00+09:00'), true)).includes('DOJO：休み'));
+});
+
+test('DOJO だけやった日も「あいた日」に数えない', () => {
+  const s = sample(); s.dojo = true; s.recs.push(...dojoRecs());
+  assert.ok(!makeCtx(s).ctx.studyDigestSend_(new Date('2026-12-09T09:05:00+09:00'), true).includes('はる：'));
+});
+
+test('3日ごとのふりかえり：DOJO がメインの人は DOJO の日数・分を出す／やっていなければそう書く', () => {
+  const s = sample(); s.dojo = true; s.recs.push(...dojoRecs(), rec('1', 'STAFF-901', 'view', 'TIME-1m', '2026-12-08T22:00:00'));
+  const at = new Date('2026-12-09T09:05:00+09:00');
+  let r = makeCtx(s).ctx.trainingFbSendReview_(at, true).review;
+  assert.ok(r.includes('やった日 2/3日・🥋 DOJO 1日・3分・2問（正解 1）・NYUMON 1分'), r);
+  assert.ok(/あおい<\/b>：やった日 1\/3日・3分・問題 2問/.test(r), 'NYUMON の人は今までどおり');
+  s.recs = s.recs.filter((x) => !/^dojo/.test(x[6]));
+  r = makeCtx(s).ctx.trainingFbSendReview_(at, true).review;
+  assert.ok(r.includes('🥋 DOJO やっていません・NYUMON 1分'));
 });

@@ -70,7 +70,7 @@ function trainingFbRowDay_(received, at) {
   return recOk ? trainingFbDay_(rec) : '';
 }
 
-/** 「記録」タブ → days に入る日の記録だけ [{ no, type, ref, day }] */
+/** 「記録」タブ → days に入る日の記録だけ [{ no, type, ref, day, dojo }]（dojo＝技術編 DOJO の記録。版の名前が dojo-… で見分ける） */
 function trainingFbRecords_(days) {
   const sheet = trainingSs_().getSheetByName(TRAINING_REC_SHEET_);
   if (!sheet) return [];
@@ -85,7 +85,7 @@ function trainingFbRecords_(days) {
     const r = vals[i];
     const day = trainingFbRowDay_(r[0], r[5]);
     if (!want[day]) continue;
-    out.push({ no: String(r[1]).trim(), type: String(r[3]).trim(), ref: String(r[4]), day: day });
+    out.push({ no: String(r[1]).trim(), type: String(r[3]).trim(), ref: String(r[4]), day: day, dojo: /^dojo/i.test(String(r[6] || '')) });
   }
   return out;
 }
@@ -108,6 +108,24 @@ function trainingFbStats_(recs) {
     if (r.type === 'unclear') { st.unclear[r.ref] = true; return; }
     if (r.type === 'stamp') { st.stamps++; return; }
     if (r.type === 'idea' || r.type === 'question' || r.type === 'today') { st.notes.push({ type: r.type, text: r.ref }); return; }
+  });
+  return by;
+}
+
+/**
+ * DOJO の記録だけのまとめ → { 番号: { minutes, answered, correct, days } }（2026-12-17 ロン君は DOJO がメイン）
+ * DOJO のテストは正解も1問ずつ届く（exam_correct）ので、問題数に入れる
+ */
+function trainingFbDojoStats_(recs) {
+  const by = {};
+  recs.forEach(function (r) {
+    if (!r.dojo) return;
+    const time = r.type === 'view' && r.ref === 'TIME-1m', m = /^(?:retry_|exam_)?(correct|incorrect)$/.exec(r.type);
+    if (!time && !m) return;   // ページを開いただけは「やった」に数えない（NYUMON と同じ）
+    const st = by[r.no] || (by[r.no] = { minutes: 0, answered: 0, correct: 0, days: {} });
+    st.days[r.day] = true;
+    if (time) st.minutes++;
+    else { st.answered++; if (m[1] === 'correct') st.correct++; }
   });
   return by;
 }
@@ -183,7 +201,7 @@ function trainingFbJa_(text) {
 }
 
 /** 3日ごとのふりかえり（管理グループへ・日本語・Telegram HTML） */
-function trainingFbReviewHtml_(days, people, by, Q) {
+function trainingFbReviewHtml_(days, people, by, Q, dojoBy) {
   const E = trainingFbEsc_, md = function (d) { return Number(d.substring(5, 7)) + '/' + Number(d.substring(8, 10)); };
   const lines = ['📚 <b>教育アプリ NYUMON — ' + days.length + '日ごとのふりかえり</b>（' + md(days[0]) + '〜' + md(days[days.length - 1]) + '）'];
   const nos = Object.keys(people).filter(function (no) { return people[no].active; }).sort(function (a, b) { return Number(a) - Number(b); });
@@ -197,7 +215,13 @@ function trainingFbReviewHtml_(days, people, by, Q) {
   nos.forEach(function (no) {
     const st = by[no], name = E(people[no].name || ('番号' + no));
     if (!st) { lines.push('', '👤 <b>' + name + '</b>：記録なし'); return; }
-    const parts = ['やった日 ' + Object.keys(st.days).length + '/' + days.length + '日', st.minutes + '分'];
+    const dj = (dojoBy || {})[no] || { minutes: 0, answered: 0, correct: 0, days: {} }, dojoDays = Object.keys(dj.days).length;
+    const parts = ['やった日 ' + Object.keys(st.days).length + '/' + days.length + '日'];
+    // DOJO がメインの人（「人」タブの DOJO が TRUE）は、DOJO を先に。やっていなければ、そう書く
+    if (people[no].dojo || dojoDays) {
+      parts.push('🥋 DOJO ' + (dojoDays ? dojoDays + '日・' + dj.minutes + '分' + (dj.answered ? '・' + dj.answered + '問（正解 ' + dj.correct + '）' : '') : 'やっていません'));
+      if (st.minutes > dj.minutes) parts.push('NYUMON ' + (st.minutes - dj.minutes) + '分');
+    } else parts.push(st.minutes + '分');
     if (st.answered) parts.push('問題 ' + st.answered + '問（正解 ' + st.correct + '＝' + Math.round(st.correct * 100 / st.answered) + '%）');
     if (st.stamps) parts.push('スタンプ ' + st.stamps);
     lines.push('', '👤 <b>' + name + '</b>：' + parts.join('・'));
@@ -282,7 +306,7 @@ function trainingFbSendDaily_(day, dryRun) {
 /** 3日ごと：教える人へ（まちがえた所だけ）と、管理グループへ（ふりかえり） */
 function trainingFbSendReview_(now, dryRun) {
   const days = trainingFbDays_(now, TRAINING_FB_REVIEW_DAYS_);
-  const people = trainingPeople_(), by = trainingFbStats_(trainingFbRecords_(days)), Q = trainingFbQuestions_();
+  const people = trainingPeople_(), recs = trainingFbRecords_(days), by = trainingFbStats_(recs), Q = trainingFbQuestions_();
   const out = { teach: [], review: '' };
   // 教える人へ：自分以外の人がまちがえた問題
   Object.keys(people).forEach(function (tno) {
@@ -301,7 +325,7 @@ function trainingFbSendReview_(now, dryRun) {
     Logger.log((res && res.ok ? '📤 ' : '❌ ') + '教える人へ：' + t.staffId);
   });
   // 管理グループへ
-  out.review = trainingFbReviewHtml_(days, people, by, Q);
+  out.review = trainingFbReviewHtml_(days, people, by, Q, trainingFbDojoStats_(recs));
   if (!dryRun) {
     const cfg = getConfig();
     if (cfg.adminGroupId && studyThreadId_(cfg)) {

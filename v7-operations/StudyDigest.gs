@@ -10,6 +10,8 @@
  * 【送るもの】 きのう（プノンペンの日付）の分を、人ごとに1かたまり
  *   🗾 日本語：アプリの分・自分の勉強の分（やり方）・力だめしの点／直近6日（日曜をのぞく）でやった日数
  *   🧽 NYUMON：分・といた問題の数と正解の数
+ *   🥋 DOJO：やったか・分・問題の数。「人」タブの DOJO が TRUE の人（ロン君）は DOJO がメイン＝毎日かならず出し、NYUMON はやった日だけ出す
+ *           （2026-12-17 Daisuke「ロン君は入門ではなくて DOJO をメインでやっている」。前は DOJO の分も NYUMON に足して出していた）
  *   ⚠️ 2日つづけて勉強の記録が無い人（日曜は数えない）
  * 【日曜】 休みの日。日曜の分は、だれもやっていなければ月曜の朝は送らない。「2日あいた」にも数えない
  * 【時刻】 毎朝 9:00〜9:29 JST（＝プノンペン 7時）。NYUMON のふりかえり（TrainingFeedback.gs）と同じ時刻にそろえる
@@ -119,24 +121,25 @@ function studyNihongo_() {
 
 /**
  * まとめの材料を作る（送らない）。now = 「きのう」を指す時刻
- * → { day, sunday, anyone, daysLeft, rows:[{ name, staffId, course, nihongo:{...}|null|'error', nyumon:{...}|null, gap, never }] }
+ * → { day, sunday, anyone, daysLeft, rows:[{ name, staffId, course, nihongo:{...}|null|'error', nyumon:{...}|null, dojo:{...}|null, dojoMain, gap, never }] }
  */
 function studyDigestBuild_(now) {
   const days = trainingFbDays_(now, STUDY_LOOK_DAYS_), day = days[days.length - 1];
   const people = trainingPeople_(), courses = studyCourses_(), nh = studyNihongo_();
-  const recs = trainingFbRecords_(days), byDay = trainingFbStats_(recs.filter(function (r) { return r.day === day; }));
-  // NYUMON：人ごとに「記録がある日」
+  const recs = trainingFbRecords_(days), today = recs.filter(function (r) { return r.day === day; });
+  const byDay = trainingFbStats_(today.filter(function (r) { return !r.dojo; })), dojoDay = trainingFbDojoStats_(today);
+  // NYUMON・DOJO：人ごとに「記録がある日」
   // 「やった日」＝分（TIME-1m）・問題・本番テストのどれかがある日。スタンプや「分かりにくい」だけの日は数えない
   const nyDays = {};
   recs.forEach(function (r) {
-    const study = (r.type === 'view' && r.ref === 'TIME-1m') || /^(retry_)?(correct|incorrect)$/.test(r.type) || r.type === 'exam_done' || r.type === 'exam_incorrect';
+    const study = (r.type === 'view' && r.ref === 'TIME-1m') || /^(retry_)?(correct|incorrect)$/.test(r.type) || r.type === 'exam_done' || r.type === 'exam_incorrect' || r.type === 'exam_correct';
     if (study) (nyDays[r.no] || (nyDays[r.no] = {}))[r.day] = true;
   });
   // 出す人：NYUMON の「人」タブの有効な人（番号順）＋ 日本語アプリだけの人
   const rows = [], seen = {};
   Object.keys(people).filter(function (no) { return people[no].active; }).sort(function (a, b) { return Number(a) - Number(b); }).forEach(function (no) {
     seen[people[no].staffId] = true;
-    rows.push({ no: no, staffId: people[no].staffId, name: people[no].name || ('番号' + no) });
+    rows.push({ no: no, staffId: people[no].staffId, name: people[no].name || ('番号' + no), dojoMain: !!people[no].dojo });
   });
   TRAINING_NIHONGO_SHEETS_.forEach(function (x) {
     if (seen[x.staffId]) return;
@@ -151,6 +154,7 @@ function studyDigestBuild_(now) {
     p.course = courses[p.staffId] || '';
     const st = p.no ? byDay[p.no] : null;
     p.nyumon = st && (st.minutes || st.answered || st.exams.length) ? { minutes: st.minutes, answered: st.answered, correct: st.correct, exams: st.exams.length } : null;
+    p.dojo = (p.no && dojoDay[p.no]) || null;
     const n = nh[p.staffId];
     if (!hasNihongo[p.staffId]) p.nihongo = null;                 // 日本語アプリの対象ではない人
     else if (!n) p.nihongo = 'error';                             // シートを読めなかった
@@ -192,8 +196,11 @@ function studyDigestHtml_(b) {
       lines.push('　🗾 日本語：' + (parts.length ? parts.join('・') : (b.sunday ? '休み' : '記録なし')) + '　｜直近' + n.weekAll + '日で ' + n.weekDone + '日');
     }
     if (p.no) {
-      const y = p.nyumon;
-      if (!y) lines.push('　🧽 NYUMON：' + (b.sunday ? '休み' : '記録なし'));
+      const y = p.nyumon, d = p.dojo;
+      if (d) lines.push('　🥋 DOJO：' + d.minutes + '分やりました' + (d.answered ? '・' + d.answered + '問（正解 ' + d.correct + '）' : ''));
+      else if (p.dojoMain) lines.push('　🥋 DOJO：' + (b.sunday ? '休み' : 'やっていません'));
+      if (!y && p.dojoMain) { /* DOJO がメインの人は、NYUMON をやった日だけ出す */ }
+      else if (!y) lines.push('　🧽 NYUMON：' + (b.sunday ? '休み' : '記録なし'));
       else {
         const parts = [y.minutes + '分'];
         if (y.answered) parts.push(y.answered + '問（正解 ' + y.correct + '）');

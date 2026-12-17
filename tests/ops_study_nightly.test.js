@@ -130,7 +130,7 @@ test('23時に1人1通：NYUMON・DOJO・日本語アプリを1通に（ペー�
   const haru = t.sent[0].text;
   if (process.env.SAMPLE) console.log('\n----- 見本（はる）-----\n' + haru + '\n\n----- 見本（そら）-----\n' + t.sent[1].text + '\n');
   assert.match(haru, /はる/);
-  assert.match(haru, /合計 <b>42分<\/b>（NYUMON 25分・DOJO 5分・日本語アプリ 12分）/);
+  assert.match(haru, /合計 <b>42分<\/b>（DOJO 5分・NYUMON 25分・日本語アプリ 12分）/);
   assert.match(haru, /NYUMON：アシストの流れ「ガラス」、アシストの流れ「ガラス」4「磨く」/);
   assert.match(haru, /DOJO：テスト/);
   assert.match(haru, /日本語アプリ：レッスン「あいさつ ①」、力だめし N4/);
@@ -263,4 +263,13 @@ test('ページや「わかりにくい」がとても多くても、4096字に�
   const h = t.sent[0].text;
   assert.ok(h.length < 4096, String(h.length));
   assert.doesNotMatch(h, /zz\d+<b>/);
+});
+
+test('DOJO がメインの人（「人」タブの DOJO が TRUE）：DOJO をやっていない日は「DOJO やっていません」・ほかの人には出さない', () => {
+  const s = sample();
+  s.trnRows = s.trnRows.filter((r) => !/^dojo/.test(r[6]));
+  const t = makeCtx(s);
+  t.tick('2026-12-12T23:00:00+07:00');
+  assert.match(t.sent[0].text, /合計 <b>37分<\/b>（DOJO やっていません・NYUMON 25分・日本語アプリ 12分）/);
+  assert.ok(!t.sent[1].text.includes('DOJO'), 'そらは DOJO の対象ではない');
 });
