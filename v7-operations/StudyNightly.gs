@@ -15,11 +15,12 @@
  *               受け口 study_done は残すが、Script Property「STUDY_DONE_ON」を '1' にしない限り送らない）
  * 【時刻】 毎晩 23:00（プノンペン）に、その時点までの分を送る。23時より後の分は、次の朝9時のまとめに出る
  *         送れなかった人は次の1分でもう一度（23:29 まで・3回まで）。送ったか分からない人（送る途中で止まった）には、二重にしないためもう送らない
- * 【止める】 Script Property「STUDY_NIGHT_ON」を '0'
+ * 【止める】 2026-12-14 Daisuke「1日2回は多すぎる。9時の1回に」→ ふだんは止めた（Script Property「STUDY_NIGHT_ON」が '1' の時だけ送る）。
+ *           大事な所（まちがえた問題と正しい答え・わかりにくい）は、朝9時のまとめ（StudyDigest.gs）に入る。材料を作る studyNightBuild_ はそちらでも使う
  * 【文面だけ見る】 studyNightPreview（送らない・印も付けない。きょうここまでの分）
  */
 
-const STUDY_NIGHT_ON_PROP_ = 'STUDY_NIGHT_ON';        // '0' のときだけ止まる（既定は送る）
+const STUDY_NIGHT_ON_PROP_ = 'STUDY_NIGHT_ON';        // '1' のときだけ送る（既定は止まる・2026-12-14〜）
 const STUDY_NIGHT_SENT_PROP_ = 'STUDY_NIGHT_SENT';    // { day, sent:{スタッフID:true}, tries:{スタッフID:回数} }
 const STUDY_NIGHT_FROM_ = '23:00';
 const STUDY_NIGHT_TO_ = '23:29';
@@ -194,8 +195,10 @@ function studyNightHtml_(p, day, short) {
   const md = Number(day.substring(5, 7)) + '/' + Number(day.substring(8, 10)) + '（' + STUDY_WD_[studyWeekday_(day)] + '）';
   const nh = p.nihongo && p.nihongo !== 'error' ? p.nihongo : null;
   const appMin = [];
+  // DOJO がメインの人（「人」タブの DOJO が TRUE）は DOJO を先に。やっていない日も、そう書く（2026-12-17 Daisuke）
+  if (p.dojoMain) appMin.push(p.apps.DOJO ? 'DOJO ' + p.apps.DOJO.min + '分' : 'DOJO やっていません');
   if (p.apps.NYUMON) appMin.push('NYUMON ' + p.apps.NYUMON.min + '分');
-  if (p.apps.DOJO) appMin.push('DOJO ' + p.apps.DOJO.min + '分');
+  if (p.apps.DOJO && !p.dojoMain) appMin.push('DOJO ' + p.apps.DOJO.min + '分');
   if (nh && (nh.min || nh.ans || nh.acts.length)) appMin.push('日本語アプリ ' + nh.min + '分');
   const lines = ['📚 <b>' + E(p.name) + '</b>　' + md + 'の学習', '', '⏱ 合計 <b>' + p.total + '分</b>' + (appMin.length ? '（' + appMin.join('・') + '）' : '')];
   if (nh && nh.self) lines.push('　＋ 自分の勉強（アプリの外）' + nh.self + '分');
@@ -278,7 +281,7 @@ function studyNightBuild_(day, nowMs) {
     const sid = people[no].staffId;
     if (!sid || seen[sid]) return;
     seen[sid] = true;
-    rows.push({ no: no, staffId: sid, name: people[no].name || ('番号' + no) });
+    rows.push({ no: no, staffId: sid, name: people[no].name || ('番号' + no), dojoMain: !!people[no].dojo });
   });
   TRAINING_NIHONGO_SHEETS_.forEach(function (x) {
     if (seen[x.staffId]) return;
@@ -314,7 +317,7 @@ function maybeSendStudyNightly_(nowMs) {
   const hm = Utilities.formatDate(real, TRAINING_FB_TZ_, 'HH:mm');
   if (hm < STUDY_NIGHT_FROM_ || hm > STUDY_NIGHT_TO_) return [];
   const props = PropertiesService.getScriptProperties();
-  if (props.getProperty(STUDY_NIGHT_ON_PROP_) === '0') return [];
+  if (props.getProperty(STUDY_NIGHT_ON_PROP_) !== '1') return [];
   const day = Utilities.formatDate(real, TRAINING_FB_TZ_, 'yyyy-MM-dd');
   if (studyNightState_(props, day).done) return [];
   // シートを読むのはロックの外（受け口 training_log を待たせない）

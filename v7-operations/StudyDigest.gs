@@ -10,7 +10,13 @@
  * 【送るもの】 きのう（プノンペンの日付）の分を、人ごとに1かたまり
  *   🗾 日本語：アプリの分・自分の勉強の分（やり方）・力だめしの点／直近6日（日曜をのぞく）でやった日数
  *   🧽 NYUMON：分・といた問題の数と正解の数
+ *   🥋 DOJO：やったか・分・問題の数。「人」タブの DOJO が TRUE の人（ロン君）は DOJO がメイン＝毎日かならず出し、NYUMON はやった日だけ出す
+ *           （2026-12-17 Daisuke「ロン君は入門ではなくて DOJO をメインでやっている」。前は DOJO の分も NYUMON に足して出していた）
  *   ⚠️ 2日つづけて勉強の記録が無い人（日曜は数えない）
+ *   ❌ まちがえた問題と正しい答え／🤔「わかりにくい」を押した問題（1人3問まで・ほかは「ほか○問」。2026-12-14〜。材料は夜の通知 StudyNightly.gs と同じ）
+ *   🗓 NYUMON の3日ごとのふりかえり（その日に当たる朝だけ・短く。2026-12-14〜。前は 9時に別の1通だった）
+ * 【1日1通】 2026-12-14 Daisuke「1日2回は多すぎる。9時の1回に」→ 夜23時の通知（StudyNightly.gs）は止めて、大事な所をここへ。
+ *            長くなったら、まちがえた問題 →「わかりにくい」→ ふりかえりの見直し候補 の順に、数だけにする（Telegram の1通は 4096 字まで）
  * 【日曜】 休みの日。日曜の分は、だれもやっていなければ月曜の朝は送らない。「2日あいた」にも数えない
  * 【時刻】 毎朝 9:00〜9:29 JST（＝プノンペン 7時）。NYUMON のふりかえり（TrainingFeedback.gs）と同じ時刻にそろえる
  * 【始め方】 GAS エディタで studyTopicCreate を1回実行（トピックを作って番号を Script Property に入れる）
@@ -29,6 +35,8 @@ const STUDY_LOOK_DAYS_ = 14;
 const STUDY_SELF_TAB_ = '📚 自分の勉強';
 const STUDY_EXAM_TAB_ = '📝 力だめし';
 const STUDY_WD_ = ['日', '月', '火', '水', '木', '金', '土'];
+const STUDY_DIGEST_MAX_Q_ = 3;                  // まちがえた問題・わかりにくいは、1人それぞれここまで書く
+const STUDY_DIGEST_MAX_LEN_ = 3800;             // Telegram の1通は 4096 字まで（少し余らせる）
 
 /** 学習の配信の送り先。「学習」トピックがあればそこ、無ければ今までどおり日報のトピック */
 function studyThreadId_(cfg) {
@@ -119,24 +127,25 @@ function studyNihongo_() {
 
 /**
  * まとめの材料を作る（送らない）。now = 「きのう」を指す時刻
- * → { day, sunday, anyone, daysLeft, rows:[{ name, staffId, course, nihongo:{...}|null|'error', nyumon:{...}|null, gap, never }] }
+ * → { day, sunday, anyone, daysLeft, rows:[{ name, staffId, course, nihongo:{...}|null|'error', nyumon:{...}|null, dojo:{...}|null, dojoMain, gap, never }] }
  */
 function studyDigestBuild_(now) {
   const days = trainingFbDays_(now, STUDY_LOOK_DAYS_), day = days[days.length - 1];
   const people = trainingPeople_(), courses = studyCourses_(), nh = studyNihongo_();
-  const recs = trainingFbRecords_(days), byDay = trainingFbStats_(recs.filter(function (r) { return r.day === day; }));
-  // NYUMON：人ごとに「記録がある日」
+  const recs = trainingFbRecords_(days), today = recs.filter(function (r) { return r.day === day; });
+  const byDay = trainingFbStats_(today.filter(function (r) { return !r.dojo; })), dojoDay = trainingFbDojoStats_(today);
+  // NYUMON・DOJO：人ごとに「記録がある日」
   // 「やった日」＝分（TIME-1m）・問題・本番テストのどれかがある日。スタンプや「分かりにくい」だけの日は数えない
   const nyDays = {};
   recs.forEach(function (r) {
-    const study = (r.type === 'view' && r.ref === 'TIME-1m') || /^(retry_)?(correct|incorrect)$/.test(r.type) || r.type === 'exam_done' || r.type === 'exam_incorrect';
+    const study = (r.type === 'view' && r.ref === 'TIME-1m') || /^(retry_)?(correct|incorrect)$/.test(r.type) || r.type === 'exam_done' || r.type === 'exam_incorrect' || r.type === 'exam_correct';
     if (study) (nyDays[r.no] || (nyDays[r.no] = {}))[r.day] = true;
   });
   // 出す人：NYUMON の「人」タブの有効な人（番号順）＋ 日本語アプリだけの人
   const rows = [], seen = {};
   Object.keys(people).filter(function (no) { return people[no].active; }).sort(function (a, b) { return Number(a) - Number(b); }).forEach(function (no) {
     seen[people[no].staffId] = true;
-    rows.push({ no: no, staffId: people[no].staffId, name: people[no].name || ('番号' + no) });
+    rows.push({ no: no, staffId: people[no].staffId, name: people[no].name || ('番号' + no), dojoMain: !!people[no].dojo });
   });
   TRAINING_NIHONGO_SHEETS_.forEach(function (x) {
     if (seen[x.staffId]) return;
@@ -151,6 +160,7 @@ function studyDigestBuild_(now) {
     p.course = courses[p.staffId] || '';
     const st = p.no ? byDay[p.no] : null;
     p.nyumon = st && (st.minutes || st.answered || st.exams.length) ? { minutes: st.minutes, answered: st.answered, correct: st.correct, exams: st.exams.length } : null;
+    p.dojo = (p.no && dojoDay[p.no]) || null;
     const n = nh[p.staffId];
     if (!hasNihongo[p.staffId]) p.nihongo = null;                 // 日本語アプリの対象ではない人
     else if (!n) p.nihongo = 'error';                             // シートを読めなかった
@@ -170,13 +180,101 @@ function studyDigestBuild_(now) {
     if (p.nihongo === 'error') { p.gap = 0; p.never = false; }   // 読めなかった人に、まちがった ⚠️ を出さない
     if (did(day)) anyone = true;
   });
+  // まちがえた問題・わかりにくい（夜の通知と同じ材料。読めなくても、まとめ自体は送る）
+  let Q = {};
+  try { Q = trainingFbQuestions_(); } catch (err) { Logger.log('⚠️ 学習のまとめ: 「問題」タブを読めません ' + String(err).substring(0, 120)); }
+  try {
+    const night = {};
+    studyNightBuild_(day, Date.now()).forEach(function (x) { night[x.staffId] = x; });
+    rows.forEach(function (p) { p.detail = studyDigestDetail_(night[p.staffId], Q); });
+  } catch (err) { Logger.log('⚠️ 学習のまとめ: まちがえた問題を読めません ' + String(err).substring(0, 120)); }
   const sendDayMs = new Date(day + 'T12:00:00+07:00').getTime() + TRAINING_FB_DAY_MS_;
   const daysLeft = Math.round((new Date(STUDY_EXAM_DAY_ + 'T12:00:00+07:00').getTime() - sendDayMs) / TRAINING_FB_DAY_MS_);
-  return { day: day, sunday: studyWeekday_(day) === 0, anyone: anyone, daysLeft: daysLeft, rows: rows };
+  // ふりかえりは作れなくても、まとめ自体は送る（作れなかった時は、送ったあとに今までの形で別に1通 → maybeSendStudyDigest_）
+  const reviewDue = studyDigestReviewDue_(day);
+  let review = null;
+  if (reviewDue) {
+    try { review = studyDigestReview_(now, recs, Q); }
+    catch (err) { Logger.log('⚠️ 学習のまとめ: 3日ごとのふりかえりを作れません ' + String(err).substring(0, 120)); }
+  }
+  return { day: day, sunday: studyWeekday_(day) === 0, anyone: anyone, daysLeft: daysLeft, rows: rows, review: review, reviewDue: reviewDue };
 }
 
-/** まとめ → HTML（管理グループ向け・日本語） */
-function studyDigestHtml_(b) {
+
+/** 問題の id → { q, a }。TrainingNames.gs の表 → 記録のシートの「問題」タブ の順にさがす。無ければ id のまま */
+function studyDigestQ_(id, Q) {
+  id = String(id || '');
+  const x = typeof TRAINING_Q_JA_ !== 'undefined' ? TRAINING_Q_JA_[id] : null;
+  if (x) return { q: x[0], a: x[1] };
+  if (Q && Q[id] && Q[id].jp) return { q: Q[id].jp, a: Q[id].ansJp || '' };
+  return { q: id, a: '' };
+}
+
+/** 夜の通知の材料（studyNightBuild_ の1人分）→ { wrong:[{tag,q,a}], unclear:[{tag,q}] }。無ければ null */
+function studyDigestDetail_(n, Q) {
+  if (!n) return null;
+  const wrong = [], unclear = [];
+  ['NYUMON', 'DOJO'].forEach(function (k) {
+    const a = n.apps && n.apps[k];
+    if (!a) return;
+    a.wrong.forEach(function (id) { const x = studyDigestQ_(id, Q); wrong.push({ tag: k, q: x.q, a: x.a }); });
+    a.unclear.forEach(function (id) { unclear.push({ tag: k, q: studyDigestQ_(id, Q).q }); });
+  });
+  const nh = n.nihongo && n.nihongo !== 'error' ? n.nihongo : null;
+  if (nh) nh.wrong.forEach(function (w) {
+    const tag = w.game === 'exam' ? '日本語・力だめし' + (STUDY_NIGHT_EXAM_SEC_[w.sec] ? '（' + STUDY_NIGHT_EXAM_SEC_[w.sec] + '）' : '') : '日本語・' + (STUDY_NIGHT_GAME_JA_[w.game] || w.game || 'アプリ');
+    wrong.push({ tag: tag, q: w.q, a: w.a });
+  });
+  return wrong.length || unclear.length ? { wrong: wrong, unclear: unclear } : null;
+}
+
+/**
+ * きょうの朝が NYUMON の3日ごとのふりかえりの日か（TrainingFeedback.gs と同じ数え方）。
+ * ふりかえりの方が先に動いて印を付けた朝（印＝きのうの日付）も「その日」とみなす＝どちらが先に動いても同じ答え
+ */
+function studyDigestReviewDue_(day) {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty(TRAINING_FB_ON_PROP_) !== '1') return false;
+  const last = String(props.getProperty(TRAINING_FB_REVIEW_PROP_) || '');
+  if (last === day) return true;
+  const lastMs = /^\d{4}-\d{2}-\d{2}$/.test(last) ? new Date(last + 'T12:00:00+07:00').getTime() : 0;
+  return !lastMs || new Date(day + 'T12:00:00+07:00').getTime() - lastMs >= TRAINING_FB_REVIEW_DAYS_ * TRAINING_FB_DAY_MS_;
+}
+
+/** 3日ごとのふりかえりの材料（短く）→ { days, people:[{name, line}], hard:[id], unc:[id], unknown:[id] } */
+function studyDigestReview_(now, recs, Q) {
+  const days = trainingFbDays_(now, TRAINING_FB_REVIEW_DAYS_), want = {};
+  days.forEach(function (d) { want[d] = true; });
+  const people = trainingPeople_(), mine = recs.filter(function (r) { return want[r.day]; });
+  const by = trainingFbStats_(mine), dojoBy = trainingFbDojoStats_(mine);
+  const out = { days: days, people: [], hard: [], unc: [], unknown: [] };
+  const wrongPeople = {}, unclear = {};
+  Object.keys(people).filter(function (no) { return people[no].active; }).sort(function (a, b) { return Number(a) - Number(b); }).forEach(function (no) {
+    const st = by[no], name = people[no].name || ('番号' + no);
+    if (!st) { out.people.push({ name: name, line: people[no].dojo ? '🥋 DOJO やっていません（ほかの記録もなし）' : '記録なし' }); return; }
+    const dj = dojoBy[no] || TRAINING_FB_NO_DOJO_, parts = trainingFbTimeParts_(st, dj, people[no].dojo, days.length);
+    const ans = st.answered - dj.quiz;   // DOJO の問題は DOJO の所に出したので、ここは NYUMON の分だけ
+    if (ans) parts.push('問題 ' + ans + '問（正解 ' + Math.round((st.correct - dj.quizOk) * 100 / ans) + '%）');
+    if (st.exams.length) parts.push('本番テスト ' + st.exams.length + '回');
+    out.people.push({ name: name, line: parts.join('・') });
+    Object.keys(st.wrong).forEach(function (id) { wrongPeople[id] = (wrongPeople[id] || 0) + 1; });
+    Object.keys(st.unclear).forEach(function (id) { unclear[id] = (unclear[id] || 0) + 1; });
+  });
+  out.hard = Object.keys(wrongPeople).filter(function (id) { return wrongPeople[id] >= 2; }).sort(function (a, b) { return (wrongPeople[b] - wrongPeople[a]) || (a < b ? -1 : 1); });
+  out.hardN = wrongPeople;
+  out.unc = Object.keys(unclear).sort();
+  out.uncN = unclear;
+  out.unknown = out.hard.concat(out.unc).filter(function (id, i, a) { return !Q[id] && (typeof TRAINING_Q_JA_ === 'undefined' || !TRAINING_Q_JA_[id]) && a.indexOf(id) === i; });
+  out.Q = Q;
+  return out;
+}
+
+/**
+ * まとめ → HTML（管理グループ向け・日本語）。cut＝長すぎた時に数だけにする段階
+ *   0＝ぜんぶ／1＝まちがえた問題を数だけ／2＝「わかりにくい」も数だけ／3＝ふりかえりの見直し候補も数だけ
+ */
+function studyDigestHtml_(b, cut) {
+  cut = cut || 0;
   const E = trainingFbEsc_, md = Number(b.day.substring(5, 7)) + '/' + Number(b.day.substring(8, 10)) + '（' + STUDY_WD_[studyWeekday_(b.day)] + '）';
   const lines = ['📚 <b>学習のようす</b>　' + md + (b.sunday ? '＝休みの日' : '') + 'の分'];
   if (b.daysLeft > 0) lines.push('🎯 日本語の試験（' + Number(STUDY_EXAM_DAY_.substring(5, 7)) + '/' + Number(STUDY_EXAM_DAY_.substring(8, 10)) + '）まで あと ' + b.daysLeft + '日');
@@ -192,8 +290,11 @@ function studyDigestHtml_(b) {
       lines.push('　🗾 日本語：' + (parts.length ? parts.join('・') : (b.sunday ? '休み' : '記録なし')) + '　｜直近' + n.weekAll + '日で ' + n.weekDone + '日');
     }
     if (p.no) {
-      const y = p.nyumon;
-      if (!y) lines.push('　🧽 NYUMON：' + (b.sunday ? '休み' : '記録なし'));
+      const y = p.nyumon, d = p.dojo;
+      if (d) lines.push('　🥋 DOJO：' + d.minutes + '分やりました' + (d.answered ? '・' + d.answered + '問（正解 ' + d.correct + '）' : ''));
+      else if (p.dojoMain) lines.push('　🥋 DOJO：' + (b.sunday ? '休み' : 'やっていません'));
+      if (!y && p.dojoMain) { /* DOJO がメインの人は、NYUMON をやった日だけ出す */ }
+      else if (!y) lines.push('　🧽 NYUMON：' + (b.sunday ? '休み' : '記録なし'));
       else {
         const parts = [y.minutes + '分'];
         if (y.answered) parts.push(y.answered + '問（正解 ' + y.correct + '）');
@@ -201,12 +302,62 @@ function studyDigestHtml_(b) {
         lines.push('　🧽 NYUMON：' + parts.join('・'));
       }
     }
+    studyDigestDetailLines_(p.detail, cut, lines);
     if (p.never) warn.push(E(p.name) + '：この' + STUDY_LOOK_DAYS_ + '日、記録がありません');
     else if (p.gap >= STUDY_GAP_DAYS_) warn.push(E(p.name) + '：' + p.gap + '日あいています');
   });
   if (warn.length) { lines.push('', '⚠️ <b>声をかけたい人</b>'); warn.forEach(function (w) { lines.push('・' + w); }); }
+  if (b.review) studyDigestReviewLines_(b.review, cut, lines);
   lines.push('', '※ 日曜は休みの日です（あいた日数には数えません）。「直近○日」も日曜をのぞいています。');
-  return lines.join('\n');
+  const html = lines.join('\n');
+  if (html.length <= STUDY_DIGEST_MAX_LEN_) return html;
+  if (cut < 3) return studyDigestHtml_(b, cut + 1);
+  // それでも長い → 行の切れ目で切る（各行のタグは行の中で閉じている）
+  const keep = [];
+  let n = 0;
+  for (let i = 0; i < lines.length; i++) { const L = String(lines[i]); if (n + L.length + 1 > STUDY_DIGEST_MAX_LEN_ - 40) break; keep.push(L); n += L.length + 1; }
+  return keep.join('\n') + '\n…（長いので、ここまで）';
+}
+
+/** 1人分の「まちがえた問題」「わかりにくい」の行を lines に足す */
+function studyDigestDetailLines_(d, cut, lines) {
+  if (!d) return;
+  const E = trainingFbEsc_, max = STUDY_DIGEST_MAX_Q_;
+  if (d.wrong.length) {
+    if (cut >= 1) lines.push('　❌ まちがえた問題 ' + d.wrong.length + '問（長いので省きました）');
+    else {
+      lines.push('　❌ まちがえた問題（' + d.wrong.length + '）');
+      d.wrong.slice(0, max).forEach(function (w) {
+        lines.push('　・[' + E(w.tag) + '] ' + E(studyNightCut_(w.q, 60)) + (w.a ? '\n　　→ 正しい答え：' + E(studyNightCut_(w.a, 50)) : ''));
+      });
+      if (d.wrong.length > max) lines.push('　・ほか ' + (d.wrong.length - max) + '問');
+    }
+  }
+  if (d.unclear.length) {
+    if (cut >= 2) lines.push('　🤔 「わかりにくい」 ' + d.unclear.length + '問（長いので省きました）');
+    else {
+      lines.push('　🤔 「わかりにくい」を押した問題（' + d.unclear.length + '）');
+      d.unclear.slice(0, max).forEach(function (u) { lines.push('　・[' + E(u.tag) + '] ' + E(studyNightCut_(u.q, 60))); });
+      if (d.unclear.length > max) lines.push('　・ほか ' + (d.unclear.length - max) + '問');
+    }
+  }
+}
+
+/** NYUMON の3日ごとのふりかえり（短く）の行を lines に足す */
+function studyDigestReviewLines_(r, cut, lines) {
+  const E = trainingFbEsc_, md = function (d) { return Number(d.substring(5, 7)) + '/' + Number(d.substring(8, 10)); };
+  const qLabel = function (id) { const x = studyDigestQ_(id, r.Q); return E(id) + (x.q && x.q !== id ? ' ' + E(studyNightCut_(x.q, 50)) : ''); };
+  lines.push('', '🗓 <b>教育アプリ ' + r.days.length + '日ごとのふりかえり</b>（' + md(r.days[0]) + '〜' + md(r.days[r.days.length - 1]) + '）');
+  r.people.forEach(function (p) { lines.push('・' + E(p.name) + '：' + E(p.line)); });
+  if (r.hard.length || r.unc.length) {
+    if (cut >= 3) lines.push('　📝 見直し候補 ' + (r.hard.length + r.unc.length) + '問（長いので省きました）');
+    else {
+      lines.push('　📝 見直し候補');
+      r.hard.slice(0, 3).forEach(function (id) { lines.push('　・' + r.hardN[id] + '人がまちがえた：' + qLabel(id)); });
+      r.unc.slice(0, 3).forEach(function (id) { lines.push('　・「分かりにくい」：' + qLabel(id) + (r.uncN[id] > 1 ? '（' + r.uncN[id] + '人）' : '')); });
+    }
+  }
+  if (r.unknown.length) lines.push('　⚠️ 問題文が見つからない番号：' + r.unknown.slice(0, 5).map(E).join('、') + '（アプリの版が変わったら「問題」タブと名前の表を入れ直す）');
 }
 
 /**
@@ -227,12 +378,14 @@ function studySendGroup_(cfg, html) {
   return res || { ok: false };
 }
 
+let STUDY_LAST_REVIEW_ = '';   // 直前の studyDigestSend_ で、ふりかえりが「入った」'in' ／ 当たる日なのに入れられなかった 'missing' ／ ''
 let STUDY_LAST_RESULT_ = '';   // 直前の studyDigestSend_ の結果：'sent'（届いた）/ 'skip'（送らない日）/ 'fail'（送れなかった）/ 'dry'
 
 /** きのうの分を送る。dryRun なら文面だけ返す */
 function studyDigestSend_(now, dryRun) {
   const b = studyDigestBuild_(now);
-  if (b.sunday && !b.anyone) { STUDY_LAST_RESULT_ = 'skip'; Logger.log('— 学習のまとめ：日曜（休みの日）で記録が無いので送りません'); return ''; }
+  STUDY_LAST_REVIEW_ = b.review ? 'in' : (b.reviewDue ? 'missing' : '');
+  if (b.sunday && !b.anyone && !b.review) { STUDY_LAST_RESULT_ = 'skip'; Logger.log('— 学習のまとめ：日曜（休みの日）で記録が無いので送りません'); return ''; }
   const html = studyDigestHtml_(b);
   if (dryRun) { STUDY_LAST_RESULT_ = 'dry'; return html; }
   const cfg = getConfig(), thread = String(PropertiesService.getScriptProperties().getProperty(STUDY_TOPIC_PROP_) || '').trim();
@@ -263,11 +416,40 @@ function maybeSendStudyDigest_() {
     const tryKey = STUDY_LAST_PROP_ + '_TRY', t = String(props.getProperty(tryKey) || '').split(':');
     const tries = t[0] === day ? Number(t[1]) || 0 : 0;
     props.setProperty(tryKey, day + ':' + (tries + 1));   // 数えるのは送る前（途中で落ちても数に入る）
-    if (tries >= 3) { props.setProperty(STUDY_LAST_PROP_, day); Logger.log('❌ 学習のまとめ：3回送れなかったので、' + day + ' の分はあきらめます'); return; }
+    if (tries >= 3) {
+      props.setProperty(STUDY_LAST_PROP_, day);
+      Logger.log('❌ 学習のまとめ：3回送れなかったので、' + day + ' の分はあきらめます');
+      studyDigestReviewAlone_(now, day);   // ふりかえりの当たる日なら、ふりかえりだけは今までの形で届ける
+      return;
+    }
     STUDY_LAST_RESULT_ = 'fail';
+    STUDY_LAST_REVIEW_ = '';
     studyDigestSend_(now, false);
-    if (STUDY_LAST_RESULT_ !== 'fail') props.setProperty(STUDY_LAST_PROP_, day);
+    if (STUDY_LAST_RESULT_ !== 'fail') {
+      props.setProperty(STUDY_LAST_PROP_, day);
+      // ふりかえりを入れて届けた → 3日の数え始めの印をここでも付ける（ふりかえり側が途中で止まった朝も、次の日にまた入れない）
+      if (STUDY_LAST_RESULT_ === 'sent' && STUDY_LAST_REVIEW_ === 'in') props.setProperty(TRAINING_FB_REVIEW_PROP_, day);
+      if (STUDY_LAST_REVIEW_ === 'missing') studyDigestReviewAlone_(now, day);
+    }
   } finally { lock.releaseLock(); }
+}
+
+/**
+ * 朝のまとめにふりかえりを入れられなかった時（作れなかった・まとめを3回送れなかった）だけ、今までの形で別に1通。
+ * 当たる日でなければ何もしない。送ったら印を付ける（同じ日に2回は送らない）
+ */
+function studyDigestReviewAlone_(now, day) {
+  try {
+    if (!studyDigestReviewDue_(day)) return;
+    const props = PropertiesService.getScriptProperties(), key = 'STUDY_DIGEST_REVIEW_ALONE';
+    if (props.getProperty(key) === day) return;
+    props.setProperty(key, day);
+    props.setProperty(TRAINING_FB_REVIEW_PROP_, day);
+    const days = trainingFbDays_(now, TRAINING_FB_REVIEW_DAYS_);
+    const recs = trainingFbRecords_(days), html = trainingFbReviewHtml_(days, trainingPeople_(), trainingFbStats_(recs), trainingFbQuestions_(), trainingFbDojoStats_(recs));
+    const res = studySendGroup_(getConfig(), html);
+    Logger.log((res && res.ok ? '📤 ' : '❌ ') + '3日ごとのふりかえり（まとめに入れられなかったので別に1通）' + day);
+  } catch (err) { Logger.log('❌ 3日ごとのふりかえり（別の1通）: ' + String(err).substring(0, 200)); }
 }
 
 /**
@@ -284,7 +466,7 @@ function studyTopicCreate() {
   const id = res && res.ok && res.result ? res.result.message_thread_id : null;
   if (!id) { Logger.log('❌ トピックを作れませんでした。勤務Bot に「トピックの管理」の権限が無い可能性があります'); return; }
   props.setProperty(STUDY_TOPIC_PROP_, String(id));
-  const hello = '📚 <b>学習</b>\n\nここに、毎朝9時（日本時間）に、日本語アプリと教育アプリ NYUMON の勉強のようすが届きます。\n'
+  const hello = '📚 <b>学習</b>\n\nここに、毎朝9時（日本時間）に、日本語アプリと教育アプリ NYUMON・DOJO の勉強のようすが1通で届きます。\n'
     + '・きのうの分を、人ごとにまとめます。\n・日曜は休みの日です。\n・2日あいた人には ⚠️ が付きます。\n・NYUMON の3日ごとのふりかえりと、スタッフの声も、これからはここに届きます。';
   const sent = sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, hello, { parse_mode: 'HTML', message_thread_id: Number(id) });
   Logger.log('📚 「学習」トピックを作りました' + (sent && sent.ok ? '（はじめの案内も送りました）' : '（はじめの案内は送れませんでした）'));
