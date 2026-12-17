@@ -36,6 +36,8 @@ function pollInternalBot() {
   // 夜の学習の通知（1人1日1通・毎晩 23:00〜23:29 プノンペン＝日本時間 翌1時・NYUMON・DOJO・日本語アプリをまとめて「学習」トピックへ・StudyNightly.gs・2026-12-12）
   // 旧「20分さわらなかったら1通」（TrainingDone.gs）は 2026-12-12 Daisuke 指示でやめた
   try { maybeSendStudyNightly_(); } catch (e) { Logger.log('❌ maybeSendStudyNightly_: ' + e); }
+  // 営業フォロー（毎週月曜 9:00〜9:29 プノンペン・もう一度訪問する会社を「提携先」トピックへ・PartnerList.gs・2026-12-17）
+  try { maybeSendFollowUp_(); } catch (e) { Logger.log('❌ maybeSendFollowUp_: ' + e); }
 
   const props = PropertiesService.getScriptProperties();
   const offsetKey = STORAGE_KEYS.POLL_OFFSET_PREFIX + BOT_TYPE.INTERNAL;

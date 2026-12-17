@@ -498,6 +498,10 @@ function doPost(e) {
       case 'portal_locations':
         return jsonOut(portalLocations_(body));
 
+      // ── 名鑑の「訪問・提携先」の一覧（PartnerList.gs・2026-12-17）── 全部・経営だけ
+      case 'portal_partners':
+        return jsonOut(portalPartners_(body));
+
       // ── スタッフ名鑑の「学習」（TrainingFeedback.gs・2026-12-01）── 教育アプリの進み具合。名鑑のログインで役割を確かめる（全部・経営だけ）
       case 'training_progress':
         return jsonOut(trainingProgress_(body));

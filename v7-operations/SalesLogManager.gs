@@ -81,6 +81,18 @@ const SALESLOG_SHOP_EXTRA_HEADERS = ['Tier', '住所', '出典'];
 const SALESLOG_FOLLOW_HEADERS = ['次にやること', '期日'];
 // 電波がない時にスマホに貯めた記録を、あとで送り直しても二重にならないための番号（2026-10-20 オフライン対策）
 const SALESLOG_CLIENT_HEADER = 'client_id';
+// 同じ訪問の中で反応（A〜D）を押し直した時に、前の反応を残す列（2026-12-17 Daisuke「BからAとか変えられるように。ただ履歴は追えるように」）
+// 別の日の訪問は別の行になるので、日をまたぐ移り変わりは行を並べれば追える
+const SALESLOG_REACTION_LOG_HEADER = '反応の履歴';
+
+/** 反応を直した時に残す文。例「10:20 B → 15:30 A」。別の日に直した時は日付も付ける。変わっていなければ null */
+function nextReactionLog_(obj, reaction, nowStr) {
+  const old = String(obj['反応'] || ''), log = String(obj[SALESLOG_REACTION_LOG_HEADER] || '');
+  if (old === reaction || (!old && !log)) return null;
+  const at = formatSalesLogDateCell_(obj['日時']);
+  const when = nowStr.substring(0, 10) === at.substring(0, 10) ? nowStr.substring(11, 16) : nowStr.substring(5, 16).replace('-', '/');
+  return (log || (at.substring(11, 16) + ' ' + old)) + ' → ' + when + ' ' + (reaction || '—');
+}
 
 /** その番号の行が既にあれば { row, obj } を返す（送り直しの二重登録防止） */
 function findByClientId_(sheet, clientId) {
@@ -281,6 +293,8 @@ function salesLogUpdate(chatId, visitId, p) {
   if (p.hasOwnProperty('reaction')) {
     updates['反応'] = normalizeSalesLogReaction_(p.reaction);
     updates['反応内容'] = reactionLabel_(p.reaction);
+    const reactionLog = nextReactionLog_(found.obj, updates['反応'], updates['最終更新日時']);
+    if (reactionLog) updates[SALESLOG_REACTION_LOG_HEADER] = reactionLog;
   }
   if (p.hasOwnProperty('memo')) updates['メモ'] = String(p.memo || '');
   // v1 互換: 店名/オーナー名/電話は「非空で送られた時のみ」上書き
@@ -593,13 +607,13 @@ function getSalesLogSheet_() {
     setColumnTextFormat_(sheet, SALESLOG_HEADERS, '電話');
   } else {
     // 旧版シートへの列追加（コードはヘッダー名参照なので挿入位置による破綻はない）
-    runAtMostEvery_(['schema', SALESLOG_SHEET_NAME, 'shop_id', '反応内容', SALESLOG_CLIENT_HEADER].concat(SALESLOG_FOLLOW_HEADERS).join('|'), 6 * 60 * 60, function() {
+    runAtMostEvery_(['schema', SALESLOG_SHEET_NAME, 'shop_id', '反応内容', SALESLOG_CLIENT_HEADER, SALESLOG_REACTION_LOG_HEADER].concat(SALESLOG_FOLLOW_HEADERS).join('|'), 6 * 60 * 60, function() {
       const headers = getSheetHeaders_(sheet);
       if (headers.indexOf('shop_id') < 0) {
         sheet.getRange(1, headers.length + 1).setValue('shop_id').setFontWeight('bold');
       }
       return ensureColumnAfter_(sheet, '反応', '反応内容') &&
-             ensureColumnsAtEnd_(sheet, SALESLOG_FOLLOW_HEADERS.concat([SALESLOG_CLIENT_HEADER]));
+             ensureColumnsAtEnd_(sheet, SALESLOG_FOLLOW_HEADERS.concat([SALESLOG_CLIENT_HEADER, SALESLOG_REACTION_LOG_HEADER]));
     });
   }
   _salesLogSheetCache_[SALESLOG_SHEET_NAME] = sheet;
@@ -809,6 +823,7 @@ function visitRowToApi_(obj) {
     ownerName: String(obj['オーナー名'] || ''),
     phone:     String(obj['電話'] || ''),
     reaction:  String(obj['反応'] || ''),
+    reactionLog: String(obj[SALESLOG_REACTION_LOG_HEADER] || ''),
     memo:      String(obj['メモ'] || ''),
     updatedAt: formatSalesLogDateCell_(obj['最終更新日時']),
     nextAction: String(obj['次にやること'] || ''),

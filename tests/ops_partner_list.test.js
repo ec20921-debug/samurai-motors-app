@@ -1,0 +1,131 @@
+/**
+ * v7-operations: 訪問・提携先の一覧と、月曜の営業フォロー（PartnerList.gs・2026-12-17）
+ * 実行: node --test "tests/*.test.js" ／ シート・Telegram・Supabase はスタブ。店名は架空（本番には触れない）
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const SRC = path.join(__dirname, '..', 'v7-operations', 'PartnerList.gs');
+const plain = (o) => JSON.parse(JSON.stringify(o));
+const shop = (id, o) => Object.assign({ shop_id: id, '店名': 'Shop ' + id, '業種': '中古車販売', 'ステータス': '営業中', '最新反応': 'A', '最終訪問日': '2026-10-01',
+  '訪問回数': 1, '緯度': 11.58, '経度': 104.9, '電話': '', 'メモ': '', '提携種別': '' }, o || {});
+
+function make(opts) {
+  opts = Object.assign({ role: 'admin', u: '1', hm: '09:05', today: '2026-12-21', shops: [], visits: [], notes: [], links: [], props: {}, send: () => ({ ok: true }) }, opts || {});
+  const props = Object.assign({}, opts.props), sent = [], cache = {};
+  const sheets = { '店マスター': opts.shops, '営業ログ': opts.visits, 'ヒアリングメモ': opts.notes, 'Bot連携': opts.links };
+  const ctx = {
+    console, Logger: { log: () => {} }, OPS_TZ: 'Asia/Phnom_Penh', BOT_TYPE: { INTERNAL: 'internal' },
+    SALESLOG_SHOP_SHEET_NAME: '店マスター', SALESLOG_SHEET_NAME: '営業ログ', NOTES_SHEET_NAME: 'ヒアリングメモ',
+    Utilities: { formatDate: (d, tz, f) => (f === 'u' ? opts.u : f === 'HH:mm' ? opts.hm : f === 'yyyy-MM-dd' ? opts.today : '12/21 9:05') },
+    CacheService: { getScriptCache: () => ({ get: (k) => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = v; } }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; } }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => opts.lock !== false, releaseLock: () => {} }) },
+    getConfig: () => ({ adminGroupId: '-100', adminPartnerThreadId: '11', adminDailyReportThreadId: '22' }),
+    getSalesLogSs_: () => ({ getSheetByName: (n) => (sheets[n] ? { n } : null) }),
+    readSheetObjects_: (sh) => sheets[sh.n].map((obj) => ({ obj })),
+    visitRowToApi_: (o) => Object.assign({ memo: '', nextAction: '', nextDue: '' }, o),
+    formatSalesLogDateCell_: (v) => String(v || ''),
+    portalRoleOf_: () => opts.role,
+    sendMessage: (bot, chat, text, o) => { sent.push({ chat, text, thread: o.message_thread_id }); return opts.send(o); }
+  };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(SRC, 'utf8'), ctx, { filename: 'PartnerList.gs' });
+  return { ctx, props, sent };
+}
+
+test('状態: 連携済＝提携中／待機中・提携済だけ＝準備中／訪問あり＝訪問済み。サンプル・個人提携・未訪問は出さない', () => {
+  const { ctx } = make({
+    shops: [shop('P'), shop('O'), shop('M', { 'ステータス': '提携済' }), shop('V'), shop('SHOP-SAMPLE-1'), shop('I', { '提携種別': '個人提携' }),
+      shop('U', { 'ステータス': '未訪問', '最終訪問日': '' }), shop('R', { '最終訪問日': '', '業種': 'レジデンス' })],
+    links: [{ shop_id: 'P', '状態': '連携済' }, { shop_id: 'P', '状態': '待機中' }, { shop_id: 'O', '状態': '待機中' }, { shop_id: 'R', '状態': '連携済' }]
+  });
+  const r = plain(ctx.portalPartners_({}));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.shops.map((s) => s.id + ':' + s.state), ['P:partner', 'O:onboarding', 'M:onboarding', 'V:visited', 'R:partner']);
+});
+
+test('全部・経営だけに返す。電話・チャットID・連携コードは返さない', () => {
+  for (const role of ['member', 'staff', '']) assert.deepEqual(plain(make({ role, shops: [shop('A')] }).ctx.portalPartners_({})), { ok: false, error: 'FORBIDDEN' });
+  const s = JSON.stringify(make({ role: 'exec', shops: [shop('A', { '電話': '099999999', '本人chat_id': '777' })], links: [{ shop_id: 'A', '状態': '待機中', 'ワンタイムコード': '123456' }] }).ctx.portalPartners_({}));
+  assert.ok(!/099999999|777|123456/.test(s));
+});
+
+test('同じ店の二重登録（店名と電話が同じ）は1つ。電話がちがえば別の店', () => {
+  const { ctx } = make({ shops: [shop('A', { '店名': 'XY  Auto(KEY)', '電話': '1' }), shop('B', { '店名': 'XY Auto (KEY)', '電話': '1', '最終訪問日': '2026-11-01' }), shop('C', { '店名': 'XY Auto (KEY)', '電話': '2' })] });
+  assert.deepEqual(plain(ctx.portalPartners_({})).shops.map((s) => s.id + s.name), ['BXY Auto (KEY)', 'CXY Auto (KEY)']);
+});
+
+test('社外に出さない店は、二重登録をまとめても印が残る', () => {
+  const { ctx } = make({ shops: [shop('SHOP-20260928-075455-d5ac9359', { '店名': 'Z' }), shop('Z2', { '店名': 'Z', '最終訪問日': '2026-12-01' })] });
+  assert.deepEqual(plain(ctx.portalPartners_({})).shops.map((s) => [s.id, s.extHold]), [['Z2', true]]);
+});
+
+test('メモ: 訪問のメモが空でも、ヒアリングメモ・お店のメモから出す。日本語の部分だけ・見込みリストの文は出さない', () => {
+  const { ctx } = make({
+    shops: [shop('A', { 'メモ': 'ភាសា（クメール語）\n\nខ្មែរ\n\n🇯🇵 日本語\n\n社長が\n戻ってから' }), shop('B', { 'メモ': '古い' }), shop('C', { 'メモ': '【見込みリストより】' }), shop('D')],
+    visits: [{ shopId: 'D', datetime: '2026-10-01 10:00', memo: 'また来て' }],
+    notes: [{ shop_id: 'B', '日時': '2026-10-01 11:00', '内容': '新しい' }]
+  });
+  assert.deepEqual(plain(ctx.portalPartners_({})).shops.map((s) => s.memo), ['社長が 戻ってから', '新しい', '', 'また来て']);
+});
+
+test('次の一手: 記録の中身で決まる。提携中・断りには出さない', () => {
+  const memo = { O: '', N: '', S: '専属の作業スタッフがいる', B: '上司に伝えると言っていた', W: '後で連絡すると言った', X: '車の部品の話をした', P: '', D: '興味がない' };
+  const { ctx } = make({ shops: Object.keys(memo).map((id) => shop(id, { 'メモ': memo[id], '最新反応': id === 'D' ? 'D' : 'A' })),
+    links: [{ shop_id: 'O', '状態': '待機中' }, { shop_id: 'P', '状態': '連携済' }] });
+  const r = plain(ctx.portalPartners_({}));
+  assert.deepEqual(r.shops.map((s) => s.id + ':' + s.advice), ['O:setup', 'N:nonote', 'S:overflow', 'B:boss', 'W:wait', 'X:other', 'P:', 'D:']);
+  assert.ok(r.shops.every((s) => !s.advice || r.advice[s.advice]));
+});
+
+test('候補: 30日以上・提携中でない・断りでない・見送りでない', () => {
+  const { ctx } = make({
+    shops: [shop('ok', { '最終訪問日': '2026-11-21' }), shop('new', { '最終訪問日': '2026-11-22' }), shop('no', { '最新反応': 'D' }), shop('off', { 'ステータス': '見送り' }), shop('P')],
+    links: [{ shop_id: 'P', '状態': '連携済' }]
+  });
+  assert.deepEqual(plain(ctx.portalPartners_({})).shops.filter((s) => s.follow).map((s) => s.id), ['ok']);
+});
+
+test('月曜9時台だけ・1回だけ送る。準備中は3軒まで・全部で8軒・近い店をまとめる・次の週はちがう店', () => {
+  const shops = [];
+  for (let i = 0; i < 5; i++) shops.push(shop('O' + i, { '最終訪問日': '2026-09-0' + (i + 1) }));
+  shops.push(shop('LEAD', { 'メモ': '連絡すると言った', '最終訪問日': '2026-10-05' }));
+  for (let i = 0; i < 6; i++) shops.push(shop('NEAR' + i, { '緯度': 11.5801 + i / 10000 }));
+  for (let i = 0; i < 6; i++) shops.push(shop('FAR' + i, { '緯度': 11.7, '最終訪問日': '2026-08-01' }));
+  const links = [0, 1, 2, 3, 4].map((i) => ({ shop_id: 'O' + i, '状態': '待機中' }));
+  for (const o of [{ u: '2' }, { hm: '08:59' }, { hm: '09:30' }, { props: { FOLLOWUP_ON: '0' } }, { lock: false }]) {
+    const t = make(Object.assign({ shops, links }, o)); t.ctx.maybeSendFollowUp_(); assert.equal(t.sent.length, 0);
+  }
+  const a = make({ shops, links });
+  a.ctx.maybeSendFollowUp_(); a.ctx.maybeSendFollowUp_();
+  assert.equal(a.sent.length, 1); assert.equal(a.sent[0].thread, 11);
+  const ids = Object.keys(JSON.parse(a.props.FOLLOWUP_SENT));
+  assert.deepEqual(ids, ['O0', 'O1', 'O2', 'LEAD', 'NEAR0', 'NEAR1', 'NEAR2', 'NEAR3']);
+  assert.ok(a.sent[0].text.length < 4096);
+  const b = make({ shops, links, today: '2026-12-28', props: a.props });
+  b.ctx.maybeSendFollowUp_();
+  const next = JSON.parse(b.props.FOLLOWUP_SENT);
+  assert.equal(b.sent.length, 1);
+  assert.deepEqual(Object.keys(next).filter((k) => next[k] === '2026-12-28').filter((k) => ids.includes(k)), []);
+});
+
+test('送れない時: 提携先 → 日報 のトピックへ。両方だめなら3回まで・休みの記録は付けない', () => {
+  const a = make({ shops: [shop('A')], send: (o) => ({ ok: o.message_thread_id === 22 }) });
+  a.ctx.maybeSendFollowUp_(); a.ctx.maybeSendFollowUp_();
+  assert.deepEqual(a.sent.map((s) => s.thread), [11, 22]);
+  const b = make({ shops: [shop('A')], send: () => ({ ok: false }) });
+  for (let i = 0; i < 6; i++) b.ctx.maybeSendFollowUp_();
+  assert.equal(b.sent.length, 6);   // 3回 × 2トピック
+  assert.equal(b.props.FOLLOWUP_SENT, undefined);
+});
+
+test('店名・メモの記号は文字として出す／候補が無い週は送らない', () => {
+  const a = make({ shops: [shop('A', { '店名': 'A<b>&', 'メモ': '<i>x' })] }); a.ctx.maybeSendFollowUp_();
+  assert.ok(a.sent[0].text.includes('A&lt;b&gt;&amp;') && a.sent[0].text.includes('&lt;i&gt;x'));
+  const b = make({ shops: [shop('A', { '最終訪問日': '2026-12-20' })] }); b.ctx.maybeSendFollowUp_(); b.ctx.maybeSendFollowUp_();
+  assert.equal(b.sent.length, 0); assert.equal(b.props.FOLLOWUP_LAST, '2026-12-21');
+});
