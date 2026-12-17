@@ -113,7 +113,7 @@ function trainingFbStats_(recs) {
 }
 
 /**
- * DOJO の記録だけのまとめ → { 番号: { minutes, answered, correct, days } }（2026-12-17 ロン君は DOJO がメイン）
+ * DOJO の記録だけのまとめ → { 番号: { minutes, answered, correct, quiz, quizOk, days } }（2026-12-17 ロン君は DOJO がメイン）
  * DOJO のテストは正解も1問ずつ届く（exam_correct）ので、問題数に入れる
  */
 function trainingFbDojoStats_(recs) {
@@ -122,10 +122,14 @@ function trainingFbDojoStats_(recs) {
     if (!r.dojo) return;
     const time = r.type === 'view' && r.ref === 'TIME-1m', m = /^(?:retry_|exam_)?(correct|incorrect)$/.exec(r.type);
     if (!time && !m) return;   // ページを開いただけは「やった」に数えない（NYUMON と同じ）
-    const st = by[r.no] || (by[r.no] = { minutes: 0, answered: 0, correct: 0, days: {} });
+    const st = by[r.no] || (by[r.no] = { minutes: 0, answered: 0, correct: 0, quiz: 0, quizOk: 0, days: {} });
     st.days[r.day] = true;
     if (time) st.minutes++;
-    else { st.answered++; if (m[1] === 'correct') st.correct++; }
+    else {
+      const ok = m[1] === 'correct';
+      st.answered++; if (ok) st.correct++;
+      if (!/^exam_/.test(r.type)) { st.quiz++; if (ok) st.quizOk++; }   // 練習の分（trainingFbStats_ の問題数にも入る。引き算に使う）
+    }
   });
   return by;
 }
@@ -214,15 +218,16 @@ function trainingFbReviewHtml_(days, people, by, Q, dojoBy) {
   const wrongPeople = {}, unclear = {}, notes = [];
   nos.forEach(function (no) {
     const st = by[no], name = E(people[no].name || ('番号' + no));
-    if (!st) { lines.push('', '👤 <b>' + name + '</b>：記録なし'); return; }
-    const dj = (dojoBy || {})[no] || { minutes: 0, answered: 0, correct: 0, days: {} }, dojoDays = Object.keys(dj.days).length;
+    if (!st) { lines.push('', '👤 <b>' + name + '</b>：' + (people[no].dojo ? '🥋 DOJO やっていません（ほかの記録もなし）' : '記録なし')); return; }
+    const dj = (dojoBy || {})[no] || { minutes: 0, answered: 0, correct: 0, quiz: 0, quizOk: 0, days: {} }, dojoDays = Object.keys(dj.days).length;
     const parts = ['やった日 ' + Object.keys(st.days).length + '/' + days.length + '日'];
     // DOJO がメインの人（「人」タブの DOJO が TRUE）は、DOJO を先に。やっていなければ、そう書く
     if (people[no].dojo || dojoDays) {
       parts.push('🥋 DOJO ' + (dojoDays ? dojoDays + '日・' + dj.minutes + '分' + (dj.answered ? '・' + dj.answered + '問（正解 ' + dj.correct + '）' : '') : 'やっていません'));
       if (st.minutes > dj.minutes) parts.push('NYUMON ' + (st.minutes - dj.minutes) + '分');
     } else parts.push(st.minutes + '分');
-    if (st.answered) parts.push('問題 ' + st.answered + '問（正解 ' + st.correct + '＝' + Math.round(st.correct * 100 / st.answered) + '%）');
+    const ans = st.answered - dj.quiz, ok = st.correct - dj.quizOk;   // DOJO の問題は上に出したので、ここは NYUMON の分だけ
+    if (ans) parts.push('問題 ' + ans + '問（正解 ' + ok + '＝' + Math.round(ok * 100 / ans) + '%）');
     if (st.stamps) parts.push('スタンプ ' + st.stamps);
     lines.push('', '👤 <b>' + name + '</b>：' + parts.join('・'));
     st.exams.forEach(function (ref) { lines.push('　🎓 本番テスト：' + E(ref)); });

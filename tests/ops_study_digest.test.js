@@ -253,7 +253,13 @@ test('3日ごとのふりかえり：DOJO がメインの人は DOJO の日数�
   let r = makeCtx(s).ctx.trainingFbSendReview_(at, true).review;
   assert.ok(r.includes('やった日 2/3日・🥋 DOJO 1日・3分・2問（正解 1）・NYUMON 1分'), r);
   assert.ok(/あおい<\/b>：やった日 1\/3日・3分・問題 2問/.test(r), 'NYUMON の人は今までどおり');
+  s.recs.push(rec('1', 'STAFF-901', 'correct', 'DQ-1', '2026-12-09T21:03:00', 'dojo-0.14'));
+  r = makeCtx(s).ctx.trainingFbSendReview_(at, true).review;
+  assert.ok(r.includes('3問（正解 2）') && !/はる<\/b>.*・問題 /.test(r), 'DOJO の練習問題を2回出さない');
   s.recs = s.recs.filter((x) => !/^dojo/.test(x[6]));
   r = makeCtx(s).ctx.trainingFbSendReview_(at, true).review;
   assert.ok(r.includes('🥋 DOJO やっていません・NYUMON 1分'));
+  s.recs = s.recs.filter((x) => x[1] !== '1');
+  r = makeCtx(s).ctx.trainingFbSendReview_(at, true).review;
+  assert.ok(r.includes('はる</b>：🥋 DOJO やっていません（ほかの記録もなし）') && r.includes('そら</b>：記録なし'));
 });
