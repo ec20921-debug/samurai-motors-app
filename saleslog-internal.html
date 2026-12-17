@@ -575,6 +575,12 @@ nav.tabs button.plus { color:var(--gold2); }
 .today-h { display:flex; align-items:center; gap:8px; font-size:17px; font-weight:700; color:var(--gold2); }
 .today-ok { margin-left:auto; font-size:13px; font-weight:700; color:#7fe0a6; text-align:right; }
 .today-ok.wait { color:#c25e00; }
+/* 反応の移り変わり（B → A） */
+.rx-flow { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 10px; font-size:13px; color:var(--text-dim); }
+.rx-flow .lb { flex-basis:100%; font-weight:700; }
+.rx-flow .st { display:inline-flex; align-items:center; gap:4px; }
+.big-react button.prev { border-style:dashed; border-color:var(--gold); }
+.tl-log { font-size:12.5px; color:var(--text-dim); margin-top:2px; }
 .today-hint { font-size:14px; color:var(--text-dim); margin:4px 0 10px; line-height:1.5; }
 .big-react { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 .big-react button { display:flex; align-items:center; gap:10px; min-height:66px; border-radius:16px; border:1.5px solid var(--border);
@@ -859,6 +865,7 @@ body { padding-bottom:calc(84px + env(safe-area-inset-bottom, 0px)); }
 
     <section class="today" id="todayCard">
       <div class="today-h"><span id="todayHead"></span><span class="today-ok" id="todayOk"></span></div>
+      <div class="rx-flow hidden" id="rxFlow"></div>
       <div class="today-hint" id="todayHint"></div>
       <div class="big-react" id="bigReact">
         <button type="button" data-qr="A"><span class="L">A</span><span>កំណត់ការសាកល្បង / デモ決定</span></button>
@@ -1242,6 +1249,8 @@ var STR = {
   fbBad:       'តំណនេះប្រើមិនបានទេ / この URL は使えません',
   nextOther:   'ផ្សេងទៀត / ほかのこと',
   saveShort:   'រក្សាទុក / 保存',
+  rxFlow:      'ការផ្លាស់ប្តូរការឆ្លើយតប / 反応の移り変わり',
+  rxHint:      'បើការឆ្លើយតបប្រែប្រួល សូមចុចជម្រើសថ្មី។ កំណត់ត្រាមុននៅតែមាន។ / 反応が変わったら、新しいほうを押してください。前の記録は残ります。',
   historyHead: '📜 កំណត់ត្រាទាំងអស់ / これまでの記録',
   infoHead:    '✏️ ព័ត៌មានហាង (ឈ្មោះ លេខទូរស័ព្ទ និងប្រភេទហាង) / お店の情報（名前・電話・業種）',
   moreBtn:     'មើលបន្ថែម / もっと見る',
@@ -2493,15 +2502,37 @@ var shopsRefreshTimer = null;
 // 書いたあとの読み直しは GAS から（写しはまだ古いことがある。GAS が作った一覧はそのまま写しにも送られる）
 function refreshShopsSoon() { clearTimeout(shopsRefreshTimer); shopsRefreshTimer = setTimeout(function() { loadShopsFromGas(); }, 1500); }
 
+// 反応の移り変わり（古い順）。[{ r:'B', d:'09/01' }, …]。同じ反応が続く間は、はじめの日だけ
+// 同じ訪問の中で押し直した分は reactionLog（サーバーの「反応の履歴」列。例「10:20 B → 15:30 A」）から読む
+function reactionFlow() {
+  var out = [];
+  var add = function(r, d) { if (/^[ABCD]$/.test(r) && (!out.length || out[out.length - 1].r !== r)) out.push({ r: r, d: d }); };
+  currentVisits.slice().sort(function(a, b) { return String(a.datetime).localeCompare(String(b.datetime)); }).forEach(function(v) {
+    var day = String(v.datetime).substring(5, 10).replace('-', '/');
+    String(v.reactionLog || '').split(' → ').forEach(function(s) { var m = s.match(/^(?:(\d\d\/\d\d) )?\d\d:\d\d ([ABCD])$/); if (m) add(m[2], m[1] || day); });
+    add(v.reaction, day);
+  });
+  if (todayVisit) add(todayVisit.reaction, ppTodayStr().substring(5).replace('-', '/')); // まだ送れていない今日の分
+  return out;
+}
+function renderReactionFlow() {
+  var f = reactionFlow(), box = document.getElementById('rxFlow');
+  box.className = 'rx-flow' + (f.length ? '' : ' hidden');
+  box.innerHTML = f.length ? '<span class="lb">' + esc(STR.rxFlow) + '</span>' + f.slice(-6).map(function(x) {
+    return '<span class="st"><span class="badge r' + x.r + '">' + x.r + '</span>' + esc(x.d) + '</span>';
+  }).join('<span>→</span>') : '';
+  return f.length ? f[f.length - 1].r : '';
+}
+
 function renderTodayCard() {
-  var t = todayVisit;
+  var t = todayVisit, cur = renderReactionFlow();
   document.getElementById('todayHead').textContent = STR.todayHead;
   var ok = document.getElementById('todayOk');
   ok.className = 'today-ok' + (t && !t.visitId ? ' wait' : '');
   ok.textContent = t ? (t.visitId ? '✓ ' + (t.time || '') + ' ' + pickLang(STR.todaySaved) : '📶 ' + pickLang(STR.todayPend)) : '';
-  document.getElementById('todayHint').textContent = t ? STR.todayHint2 : STR.todayHint;
+  document.getElementById('todayHint').textContent = t ? STR.todayHint2 : (cur ? STR.rxHint : STR.todayHint);
   var bs = document.querySelectorAll('#bigReact [data-qr]');
-  for (var i = 0; i < bs.length; i++) bs[i].className = (t && t.reaction === bs[i].getAttribute('data-qr')) ? 'sel' : '';
+  for (var i = 0; i < bs.length; i++) { var q = bs[i].getAttribute('data-qr'); bs[i].className = (t && t.reaction === q) ? 'sel' : (!(t && t.reaction) && cur === q ? 'prev' : ''); }
   document.getElementById('btnJustVisit').className = 'link-btn' + (t ? ' hidden' : '');
 }
 
@@ -2515,6 +2546,13 @@ function todayDo(fields) {
     if (currentShop.status === '未訪問') currentShop.status = '営業中'; // 初めての訪問で営業中（サーバーも同じ動き）
   } else {
     tv = todayVisit;
+    // 画面の記録にもすぐ反映する（サーバーも同じ形で「反応の履歴」に残す）
+    var vv = tv.visitId ? currentVisits.filter(function(v) { return v.visitId === tv.visitId; })[0] : null;
+    if (vv && fields.hasOwnProperty('reaction') && vv.reaction !== fields.reaction) {
+      if (vv.reaction || vv.reactionLog) vv.reactionLog = (vv.reactionLog || (String(vv.datetime).substring(11, 16) + ' ' + vv.reaction)) + ' → ' + nowHM() + ' ' + fields.reaction;
+      vv.reaction = fields.reaction;
+      renderTimeline();
+    }
     Object.assign(tv, fields);
   }
   persistToday(shopId, tv);
@@ -2685,6 +2723,7 @@ function renderTimeline() {
       return '<div class="tl-item tap" data-tlv="' + idx + '"><div class="tl-ic">📍</div><div class="tl-b"><div class="tl-d">' + d +
         (o.lat !== null && o.lat !== undefined ? ' · GPS' : '') + ' <span class="badge ' + cls + '">' + esc(o.reaction || '—') + '</span>' +
         (o.reaction ? '<span>' + esc(REACT_LABELS[o.reaction] || '') + '</span>' : '') + '</div>' +
+        (o.reactionLog ? '<div class="tl-log">🔁 ' + esc(o.reactionLog) + '</div>' : '') +
         (o.memo ? '<div>' + esc(o.memo) + '</div>' : '') +
         (o.nextAction || o.nextDue ? '<div class="vnext">⏰ ' + esc(o.nextDue ? o.nextDue.substring(5).replace('-', '/') + ' ' : '') + '<span>' + esc(o.nextAction || '') + '</span></div>' : '') +
         '</div></div>';
