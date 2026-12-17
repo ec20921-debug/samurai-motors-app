@@ -195,6 +195,9 @@ function salesLogShopDetail(chatId, shopId) {
   // 📷 外観の写真（ShopProfile.gs・2026-11-08）。取れなくても店の画面は出す
   const photos = shopPhotosForShopSafe_(String(shopId));
 
+  // メモは営業ログの訪問の行にも入る（2026-12-17）。画面に同じ文が2回出ないよう、表示用はメモと重なる分を抜く（memo は全文のまま＝編集で消えない）
+  visits.forEach(function(v) { v.memoShow = visitMemoWithoutNotes_(v.memo, notes); });
+
   return { ok: true, shop: shopRowToApi_(found.obj), visits: visits, hearings: hearings, notes: notes, qr: qr, photos: photos };
 }
 
@@ -210,7 +213,7 @@ function salesLogCreate(chatId, p) {
   const gps = normalizeSalesLogGps_(p.gps);
   const nowStr = salesLogNow_();
   let shopId = String(p.shopId || '').trim();
-  let visitShopName;
+  let visitShopName, shopOwner = '', shopPhone = '';
 
   // 送り直し（オフラインで貯めた記録の再送）なら、前に入った行をそのまま返す。新しい店も二重に作らない
   const dup = findByClientId_(getSalesLogSheet_(), p.clientId);
@@ -222,6 +225,7 @@ function salesLogCreate(chatId, p) {
     const found = findSheetRow_(shopSheet, 'shop_id', shopId);
     if (!found) return { ok: false, error: 'SHOP_NOT_FOUND' };
     visitShopName = String(found.obj['店名'] || '');
+    shopOwner = String(found.obj['オーナー名'] || ''); shopPhone = String(found.obj['電話'] || '');
     // 見込みリストから移した「未訪問」の店は、初めての訪問で営業中にする。位置が無ければ訪問時の GPS を店の位置にする
     const shopUpd = {};
     if (String(found.obj['ステータス']) === SALESLOG_UNVISITED) shopUpd['ステータス'] = SALESLOG_SHOP_STATUSES[0];
@@ -248,6 +252,12 @@ function salesLogCreate(chatId, p) {
     });
   }
 
+  // メモは営業ログを見れば全部分かるように、一緒に書いたヒアリングメモと、訪問を押す前に書いたメモもこの行に入れる（2026-12-17）
+  let visitMemo = String(p.memo || '');
+  (Array.isArray(p.notes) ? p.notes : []).forEach(function(t) { const m = mergeVisitMemo_(visitMemo, t, ''); if (m !== null) visitMemo = m; });
+  const early = salesPendingMemoTake_(shopId, nowStr);
+  if (early) { const m = mergeVisitMemo_(visitMemo, early, ''); if (m !== null) visitMemo = m; }
+
   // 同一秒の同時投稿でも衝突しないよう UUID 断片を付与
   const visitId = generateDateTimeId('SL') + '-' + Utilities.getUuid().slice(0, 8);
   appendSheetRow_(getSalesLogSheet_(), {
@@ -257,11 +267,11 @@ function salesLogCreate(chatId, p) {
     '経度':         gps ? gps.lng : '',
     '緯度経度結合':  gps ? (gps.lat + ',' + gps.lng) : '',
     '店名':         visitShopName,
-    'オーナー名':    String(p.ownerName || '').trim(),
-    '電話':         String(p.phone || '').trim(),
+    'オーナー名':    String(p.ownerName || '').trim() || shopOwner,
+    '電話':         String(p.phone || '').trim() || shopPhone,
     '反応':         normalizeSalesLogReaction_(p.reaction),
     '反応内容':     reactionLabel_(p.reaction),
-    'メモ':         String(p.memo || ''),
+    'メモ':         visitMemo,
     '最終更新日時':  nowStr,
     'shop_id':      shopId,
     '次にやること':  String(p.nextAction || '').trim().substring(0, 300),
@@ -342,7 +352,96 @@ function salesLogShopUpdate(chatId, shopId, p) {
   if (SALESLOG_SHOP_STATUSES.indexOf(status) >= 0) updates['ステータス'] = status;
 
   updateSheetRow_(sheet, found.row, updates);
+  // 今日の訪問の行（営業ログ）にも同じことを残す。失敗しても店情報の保存は成功のまま
+  try {
+    salesVisitMemoSync_(String(shopId), updates['メモ'], String(found.obj['メモ'] || ''),
+      { ownerName: updates['オーナー名'], phone: updates['電話'] }, null);
+  } catch (e) { Logger.log('⚠️ salesVisitMemoSync_: ' + e); }
   return { ok: true, shopId: String(shopId) };
+}
+
+// ====== メモを営業ログにも残す（2026-12-17 Daisuke「ロン君がアプリでメモしたのに、営業ログには何も書いてない」） ======
+// 営業ログ＝その訪問で分かったことの全部／店マスター＝店の今の情報／ヒアリングメモ＝誰がいつ書いたか。
+// 店のメモ・ヒアリングメモを書いたら、同じ日の訪問の行にも入れる。日報と SCOUT の「前回」は営業ログを読むので、そこにも出る
+
+/** 文の中に、行の区切りでちょうど入っている位置（無ければ -1）。短いメモが別の言葉の一部に当たるのを防ぐ */
+function memoBlockAt_(text, part) {
+  if (!part) return -1;
+  for (let i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + 1)) {
+    const end = i + part.length;
+    if ((i === 0 || text[i - 1] === '\n') && (end === text.length || text[end] === '\n')) return i;
+  }
+  return -1;
+}
+
+/**
+ * 訪問のメモに1件を合わせた結果を返す（変わらなければ null）。was = 書き直す前の文（店のメモを直した時）
+ * 前の文が入っていれば差し替え、無ければ足す。前からあった文に書き足した時は、足した分だけを入れる
+ */
+function mergeVisitMemo_(cur, text, was) {
+  const norm = function(s) { return String(s || '').replace(/\r\n?/g, '\n').trim(); };
+  cur = norm(cur); text = norm(text); was = norm(was);
+  if (!text || text === was || memoBlockAt_(cur, text) >= 0) return null;
+  const at = memoBlockAt_(cur, was);
+  if (at >= 0) return cur.substring(0, at) + text + cur.substring(at + was.length);
+  if (was && text.indexOf(was + '\n') === 0) text = text.substring(was.length).trim();
+  else if (was && text.slice(-was.length - 1) === '\n' + was) text = text.slice(0, -was.length).trim();
+  return cur ? cur + '\n\n' + text : text;
+}
+
+/** 訪問のメモから、ヒアリングメモと同じ文を抜く（画面・営業ボードの二重表示を防ぐ） */
+function visitMemoWithoutNotes_(memo, notes) {
+  let s = String(memo || '').replace(/\r\n?/g, '\n').trim();
+  (notes || []).forEach(function(n) {
+    const t = String(n.text || '').replace(/\r\n?/g, '\n').trim(), at = memoBlockAt_(s, t);
+    if (at >= 0) s = (s.substring(0, at).trim() + '\n\n' + s.substring(at + t.length).trim()).trim();
+  });
+  return s;
+}
+
+/** その店の、今日の一番新しい訪問の行 { row, obj }（無ければ null） */
+function salesTodayVisitRow_(shopId) {
+  const today = salesLogNow_().substring(0, 10);
+  let hit = null, hitAt = '';
+  readSheetObjects_(getSalesLogSheet_()).forEach(function(r) {
+    if (String(r.obj['shop_id'] || '') !== String(shopId) || !r.obj['visit_id']) return;
+    const dt = formatSalesLogDateCell_(r.obj['日時']);
+    if (dt.substring(0, 10) === today && dt >= hitAt) { hit = r; hitAt = dt; }
+  });
+  return hit;
+}
+
+/**
+ * 今日の訪問の行にメモを入れ、空いているオーナー名・電話も埋める
+ * @param {Object|null} visitRow 分かっていれば渡す（無ければ今日の訪問を探す）
+ */
+function salesVisitMemoSync_(shopId, text, was, info, visitRow) {
+  const r = visitRow || salesTodayVisitRow_(shopId);
+  if (!r) { salesPendingMemoPut_(shopId, text, was); return false; }   // 訪問を押す前に書いた → 押した時に入れる
+  const upd = {};
+  const memo = mergeVisitMemo_(r.obj['メモ'], text, was);
+  if (memo !== null) upd['メモ'] = memo;
+  if (info && info.ownerName && !String(r.obj['オーナー名'] || '')) upd['オーナー名'] = info.ownerName;
+  if (info && info.phone && !String(r.obj['電話'] || '')) upd['電話'] = info.phone;
+  if (!Object.keys(upd).length) return false;
+  upd['最終更新日時'] = salesLogNow_();
+  updateSheetRow_(getSalesLogSheet_(), r.row, upd);
+  return true;
+}
+
+/** 訪問を押す前に書いたメモを、その日のうち（最長6時間）だけ覚えておく。元の文は店マスター・ヒアリングメモにある */
+function salesPendingMemoKey_(shopId, nowStr) { return 'visit_memo_' + nowStr.substring(0, 10) + '_' + shopId; }
+function salesPendingMemoPut_(shopId, text, was) {
+  const cache = CacheService.getScriptCache(), key = salesPendingMemoKey_(shopId, salesLogNow_());
+  const memo = mergeVisitMemo_(cache.get(key) || '', text, was);
+  if (memo !== null) cache.put(key, memo, 6 * 60 * 60);
+}
+function salesPendingMemoTake_(shopId, nowStr) {
+  try {
+    const cache = CacheService.getScriptCache(), key = salesPendingMemoKey_(shopId, nowStr), memo = cache.get(key) || '';
+    if (memo) cache.remove(key);
+    return memo;
+  } catch (e) { Logger.log('⚠️ salesPendingMemoTake_: ' + e); return ''; }
 }
 
 // ====== v1 → v2 自動移行 ======
@@ -795,7 +894,9 @@ function appendSheetRow_(sheet, dict) {
     return dict.hasOwnProperty(h) ? salesLogCellValue_(h, dict[h]) : '';
   });
   sheet.appendRow(row);
-  return sheet.getLastRow();
+  const last = sheet.getLastRow();
+  if (isZeroPhone_('電話', dict['電話']) && headers.indexOf('電話') >= 0) setPhoneText_(sheet, last, headers.indexOf('電話') + 1, dict['電話']);
+  return last;
 }
 
 function updateSheetRow_(sheet, rowNumber, updates) {
@@ -806,9 +907,14 @@ function updateSheetRow_(sheet, rowNumber, updates) {
       Logger.log('⚠️ updateSheetRow_: 列 ' + col + ' 未発見、スキップ');
       return;
     }
+    if (isZeroPhone_(col, updates[col])) { setPhoneText_(sheet, rowNumber, idx + 1, updates[col]); return; }
     sheet.getRange(rowNumber, idx + 1).setValue(salesLogCellValue_(col, updates[col]));
   });
 }
+
+// 「098…」は数字として入ると先頭の 0 が落ちるので、そのセルだけ書式を「テキスト」にして書く（2026-12-17）
+function isZeroPhone_(header, v) { return header === '電話' && /^0\d+$/.test(String(v || '')); }
+function setPhoneText_(sheet, row, col, v) { sheet.getRange(row, col).setNumberFormat('@').setValue(String(v)); }
 
 // ====== 行→API オブジェクト変換 ======
 

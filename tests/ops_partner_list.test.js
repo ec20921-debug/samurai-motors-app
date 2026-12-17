@@ -146,3 +146,9 @@ test('店名・メモの記号は文字として出す／候補が無い週は�
   const b = make({ shops: [shop('A', { '最終訪問日': '2026-12-20' })] }); b.ctx.maybeSendFollowUp_(); b.ctx.maybeSendFollowUp_();
   assert.equal(b.sent.length, 0); assert.equal(b.props.FOLLOWUP_LAST, '2026-12-21');
 });
+
+test('メモ: クメール語＋日本語の組がいくつ並んでいても、日本語の部分だけをつなぐ', () => {
+  const { ctx } = make();
+  assert.equal(ctx.partnersMemo_('🇰🇭 ភាសាខ្មែរ\n\nកខគ\n\n🇯🇵 日本語\n\n1つめ\n\nភាសាខ្មែរ（クメール語）\n\nឃង\n\n日本語（日報用）\n\n2つめ'), '1つめ 2つめ');
+  assert.equal(ctx.partnersMemo_('彼は日本語が話せます'), '彼は日本語が話せます');
+});

@@ -248,7 +248,7 @@ function buildVisitMemoLines_(todaysVisits) {
     const MEMO_MAX = 8, MEMO_TRUNC = 100; // 最大でも約2,100字（日報全体で4096字に収める）
     const withMemo = todaysVisits.filter(function(v) { return String(v.memo || '').trim(); });
     const out = withMemo.slice(0, MEMO_MAX).map(function(v) {
-      const memo = String(v.memo).trim().replace(/\s*\n\s*/g, ' ');
+      const memo = partnersMemo_(v.memo);   // クメール語と日本語が並んでいれば、日本語の部分だけ（PartnerList.gs）
       const short = memo.length > MEMO_TRUNC ? memo.substring(0, MEMO_TRUNC) + '…' : memo;
       let line = '　📝 ' + escapeHtml_(v.shopName) + (v.reaction ? '(' + escapeHtml_(v.reaction) + ')' : '') +
                  '『' + escapeHtml_(short) + '』';

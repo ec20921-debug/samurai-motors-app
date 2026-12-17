@@ -218,12 +218,14 @@ function scoutBoardWriteRecent_(board, d) {
   const sh = scoutBoardSheet_(board, 'recent');
   const from = Utilities.formatDate(new Date(Date.now() - SCOUT_BOARD_RECENT_DAYS * 86400000), SCOUT_BOARD_TZ, 'yyyy-MM-dd');
   const name = function(id, fallback) { return d.shopById[id] ? d.shopById[id].shopName : (fallback || id); };
-  const rows = [];
+  const rows = [], notesByShop = {};
+  d.notes.forEach(function(n) { (notesByShop[n.shopId] = notesByShop[n.shopId] || []).push(n); });
   d.visits.forEach(function(v) {
     if (v.datetime < from) return;
     const parts = [];
     if (v.reaction) parts.push('反応 ' + v.reaction + ' ' + (SALESLOG_REACTION_LABELS[v.reaction] || ''));
-    if (v.memo) parts.push(v.memo);
+    const vm = visitMemoWithoutNotes_(v.memo, notesByShop[v.shopId]);   // メモは下の 🗒 の行にも出るので、重なる分は抜く
+    if (vm) parts.push(vm);
     if (v.nextAction || v.nextDue) parts.push('次: ' + [v.nextDue, v.nextAction].filter(String).join(' '));
     rows.push([v.datetime, '📍 訪問 (Visit)', name(v.shopId, v.shopName), '', parts.join(' ／ ')]);
   });

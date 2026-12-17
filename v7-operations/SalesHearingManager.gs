@@ -220,8 +220,17 @@ function salesNoteCreate(chatId, p) {
   if (p.clientId && findByClientId_(getNotesSheet_(), String(p.clientId) + '#0')) {
     return { ok: true, added: 0, duplicate: true, notes: salesNotesForShop_(p.shopId) };
   }
-  const n = salesNotesAppend_(String(p.shopId), String(shop.obj['店名'] || ''), staff, p.texts, p.visitId, p.gps, p.clientId);
+  // 今日の訪問があれば、その visit_id を付けて、営業ログの行にも同じ文を入れる（2026-12-17）
+  let visit = null;
+  try { visit = p.visitId ? findSheetRow_(getSalesLogSheet_(), 'visit_id', p.visitId) : salesTodayVisitRow_(p.shopId); }
+  catch (e) { Logger.log('⚠️ salesNoteCreate 訪問の照合: ' + e); }
+  const n = salesNotesAppend_(String(p.shopId), String(shop.obj['店名'] || ''), staff, p.texts, visit ? visit.obj['visit_id'] : p.visitId, p.gps, p.clientId);
   if (!n) return { ok: false, error: 'EMPTY_NOTE' };
+  try {
+    const text = (Array.isArray(p.texts) ? p.texts : [p.texts]).map(function(t) { return String(t || '').trim().substring(0, NOTES_MAX_LEN); })
+      .filter(function(t) { return t; }).slice(0, NOTES_MAX_PER_SAVE).join('\n\n');
+    salesVisitMemoSync_(String(p.shopId), text, '', { ownerName: String(shop.obj['オーナー名'] || ''), phone: String(shop.obj['電話'] || '') }, visit);
+  } catch (e) { Logger.log('⚠️ salesVisitMemoSync_: ' + e); }
   return { ok: true, added: n, notes: salesNotesForShop_(p.shopId) };
 }
 

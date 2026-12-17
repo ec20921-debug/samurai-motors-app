@@ -181,8 +181,10 @@ function partnersBuild_(shops, visits, notes, links, today, jobRows) {
 /** メモは日本語の部分があればそこだけにして、1行・長すぎない形に（クメール語と日本語を並べて書いてあることが多い） */
 function partnersMemo_(text) {
   let s = String(text || '');
-  const m = s.match(/(?:🇯🇵\s*)?日本語(?:（[^）]*）)?\s*\n([\s\S]+)$/);
-  if (m) s = m[1];
+  // 1つの訪問に「クメール語＋日本語」の組が何件か並ぶことがあるので、日本語の部分を全部つなぐ
+  const re = /(?:🇯🇵\s*)?日本語(?:（[^）]*）)?[ \t]*\n([\s\S]*?)(?=\n\s*(?:🇰🇭\s*)?ភាសាខ្មែរ|$)/g, ja = [];
+  for (let m = re.exec(s); m; m = re.exec(s)) if (m[1].trim()) ja.push(m[1].trim());
+  if (ja.length) s = ja.join(' ');
   return s.replace(/\s+/g, ' ').trim().substring(0, 400);
 }
 
