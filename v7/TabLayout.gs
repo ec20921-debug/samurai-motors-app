@@ -24,20 +24,19 @@ const TAB_GROUPS = {
 const TAB_LAYOUT = [
   ['経営ダッシュボード', 'DASH',  true,  false],
   ['出来事メモ',         'DASH',  true,  false],   // 棒グラフの下に出す出来事（2026-11-01）。見た目は BookingDashboard.gs が作る
+  ['施工体制と1台あたり', 'DASH', true,  false],
+  ['週の売上',           'DASH',  true,  false],   // 数式だけのタブ（2026-12-09）。名鑑のボタンから開く
+  ['入金待ち',           'DASH',  true,  false],   // 同上。メモは「入金待ちメモ」タブから引く
   ['予約',               'DAILY', true,  true],
   ['作業記録',           'DAILY', true,  true],
   ['顧客',               'DAILY', true,  true],
   ['店マスター',         'SALES', true,  true],
   ['営業ログ',           'SALES', true,  true],
-  ['Bot連携',            'SALES', true,  true],
-  ['流入元',             'SALES', true,  true],
+  ['流入元',             'SALES', false, true],    // 使用中: 専用QR の流入元（本番で非表示になっていたのに合わせた・2026-12-17）
   ['Picasso管理',        'SALES', true,  false],
   ['パートナー精算',     'SALES', true,  false],
-  ['紹介チラシの版',     'SALES', true,  true],
-  ['紹介チラシ送付履歴', 'SALES', true,  true],
   ['メニュー',           'SETUP', true,  true],
   ['設定',               'SETUP', true,  true],
-  ['チャット履歴',       'LOG',   true,  true],
   // ここから下は非表示（2026-10-27 時点で1か月以上更新なし・または役目を終えたタブ）
   // ※ 非表示でもプログラムは名前で読み書きする。QRコード・ヒアリングメモ・特価キャンペーン・ファネルログは今も使用中（消さない）
   // ※ 2026-10-30 Daisuke 決定で スタッフ（経費・勤務関連「スタッフマスター」が正本）・車両（空）・見込み取込_確認（役目終了）は削除した
@@ -51,8 +50,17 @@ const TAB_LAYOUT = [
   ['キャンペーン下書き', 'LOG',   false, false],
   ['キャンペーン台帳',   'LOG',   false, false],
   ['キャンペーン送信エラー', 'LOG', false, false],
+  // 2026-12-17 Daisuke「無駄なタブは減らしたい」「隠すだけにする」: どれも使用中（消さない）。アプリが名前で読み書きする
+  ['Bot連携',            'SALES', false, true],
+  ['紹介チラシの版',     'SALES', false, true],
+  ['紹介チラシ送付履歴', 'SALES', false, true],
+  ['店の写真',           'SALES', false, false],   // SCOUT が書く（ShopProfile.gs）
+  ['傷の記録',           'DAILY', false, false],   // 現場アプリの作業開始で書く（DamageLog.gs）
+  ['車と顧客',           'DAILY', false, false],   // 現場アプリの「ナンバーの候補」（PlateCustomer.gs）
+  ['入金待ちメモ',       'DASH',  false, false],   // 日報と「入金待ち」タブが読む
+  ['チャット履歴',       'LOG',   false, true],
   ['ファネルログ',       'LOG',   false, false],   // 使用中: 毎時の書き出し・QRを読んだ数
-  ['状態',               'LOG',   true,  true],    // 使用中: お客様ごとの紹介元・本人登録リンクの状態など（KvStore.gs・2026-10-31。以前は Script Properties）
+  ['状態',               'LOG',   false, true],    // 使用中: お客様ごとの紹介元・本人登録リンクの状態など（KvStore.gs・2026-10-31。以前は Script Properties）
   ['_経営キャッシュ',    'LOG',   false, false],
 ];
 
