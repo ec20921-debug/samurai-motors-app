@@ -35,7 +35,9 @@ function ctx(queueEnd) {
   const c = vm.createContext({
     setTimeout: (f, ms) => { const t = { f, ms, off: false }; timers.push(t); return t; },
     clearTimeout: (t) => { if (t) t.off = true; },
-    S: { done: {}, cur: null, view: 'job' },
+    S: { done: {}, cur: null, view: 'job', mine: {} },
+    forgetJob: () => {},
+    render: () => {},
     Outbox: { kvSet: () => Promise.resolve(), kvDel: () => Promise.resolve() },
     ppDate: () => '2026-12-01',
     renderJob: () => { log.render++; },
@@ -49,7 +51,7 @@ function ctx(queueEnd) {
     window: { scrollTo: () => {} },
     queueEnd,
   });
-  vm.runInContext('var SJ_SEND_WAIT_MS = 12000;\n' + ['sjNum', 'sjRound', 'sjVals', 'sjCanSend', 'sjSend'].map(fn).join('\n'), c);
+  vm.runInContext('var SJ_SEND_WAIT_MS = 12000;\n' + ['sjNum', 'sjRound', 'sjVals', 'sjCanSend', 'onScreen', 'jobFinished', 'sjSend'].map(fn).join('\n'), c);
   c.fire = () => timers.filter((t) => !t.off).forEach((t) => { t.off = true; t.f(); });
   c.log = log;
   return c;
@@ -135,7 +137,8 @@ test('電波の情報が取れない端末でも落ちない', () => {
 });
 
 test('下書きを読み戻す時に sending を持ち越さない', () => {
-  const at = HTML.indexOf('S.cur = r[3];');
-  assert.ok(at >= 0);
-  assert.match(HTML.slice(at, at + 200), /S\.cur\.sending = false;/);
+  const c = vm.createContext({});
+  vm.runInContext(fn('jobRestored'), c);
+  assert.equal(c.jobRestored({ sending: true }).sending, false);
+  assert.match(fn('jobsRestore'), /\.map\(jobRestored\)/);
 });

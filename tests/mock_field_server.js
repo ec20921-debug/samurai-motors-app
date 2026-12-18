@@ -12,7 +12,14 @@ const path = require('path');
 const ROOT = process.argv[2];
 const PORT = Number(process.argv[3] || 8795);
 const log = [];
-let delay = 1200, down = false, seq = 0;
+let delay = 1200, down = false, seq = 0, taken = false;
+// 予約の見本（2件）。/ctl?taken=1 で1件目を「別のスマホで作業中」にし、その予約の開始を BOOKING_TAKEN で断る
+function bookings() {
+  const date = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+  return ['Mock A', 'Mock B'].map((customerName, i) => ({ bookingId: 'BK-MOCK-' + (i + 1), date, customerName, planLetter: 'A', options: '', vehicleType: 'SUV',
+    startTime: i ? '23:30' : '23:00', endTime: '', amount: 15, status: '予約確定', location: 'Mock place', carModel: i ? 'Mock Car B' : 'Mock Car A', plate: '', serviceType: '出張',
+    activeJob: taken && i === 0 ? { cid: 'other-phone-0001', staff: 'Tester 2' } : undefined }));
+}
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png',
                 '.webmanifest': 'application/manifest+json', '.jpg': 'image/jpeg' };
 
@@ -27,13 +34,14 @@ http.createServer((req, res) => {
   if (u.pathname === '/ctl') {
     if (u.searchParams.has('delay')) delay = Number(u.searchParams.get('delay'));
     if (u.searchParams.has('down')) down = u.searchParams.get('down') === '1';
+    if (u.searchParams.has('taken')) taken = u.searchParams.get('taken') === '1';
     if (u.searchParams.has('clear')) log.length = 0;
     return send(res, 200, { delay, down, n: log.length });
   }
   if (u.pathname === '/gas' || u.pathname === '/ops') {
     if (req.method === 'GET') {
       const a = u.searchParams.get('action');
-      if (a === 'booking_today') return send(res, 200, { status: 'ok', bookings: [], calendar: [], caps: { pre_photo: 1, plate_book: 1 } });
+      if (a === 'booking_today') return send(res, 200, { status: 'ok', bookings: bookings(), calendar: [], caps: { pre_photo: 1, plate_book: 1 } });
       if (a === 'field_plates') return send(res, 200, { status: 'ok', plates: [{ k: '2AC8899', plate: '2AC-8899', car: 'Toyota Prius', name: 'Sokha', last: '2026-12-01', ref: 'CUST-MOCK-1' }, { k: '2BD4521', plate: '2BD-4521', car: 'Lexus RX', name: 'Dara', last: '2026-11-20', ref: 'CUST-MOCK-2' }, { k: '2AF1207', plate: '2AF-1207', car: 'Kia Morning', name: 'Vanna', last: '2026-11-02', ref: 'CUST-MOCK-3' }] });
       if (a === 'field_partner_shops') return send(res, 200, { status: 'ok', shops: [{ id: 'SHOP-MOCK', name: 'MOCK Auto（偽のお店）', rate: 30, linked: true }], residences: [] });
       return send(res, 200, { status: 'error', message: 'mock: ' + a });
@@ -48,11 +56,12 @@ http.createServer((req, res) => {
         if (body.action === 'whoami') return send(res, 200, { ok: true, keyOk: true, staff: { staffId: 'STAFF-MOCK', nameJp: 'テスト', nameEn: 'Tester', role: 'admin' } });
         return send(res, 200, { ok: true, status: 'ok', client_id: body.client_id || '' });
       }
-      const rec = { at: new Date().toISOString().slice(11, 23), action: body.action, size: raw.length, slot: body.slot || '', phase: body.phase || '',
+      const rec = { job: body.job_client_id || '', bookingId: body.bookingId || '', car: body.carModel || '', duration: body.duration, at: new Date().toISOString().slice(11, 23), action: body.action, size: raw.length, slot: body.slot || '', phase: body.phase || '',
                     linkToken: body.linkToken || '', customer_ref: (body.v2 && body.v2.customer_ref) || '', plate: body.plate || '',
                     inline: (body.beforePhotos || body.afterPhotos || []).length, refs: body.photo_refs || null, late: body.late || 0 };
       log.push(rec);
       const out = { status: 'ok', client_id: body.client_id || '' };
+      if (taken && body.action === 'job_start' && body.bookingId === 'BK-MOCK-1') { out.status = 'error'; out.error = 'BOOKING_TAKEN'; out.retryable = false; }
       if (body.action === 'job_photo') out.file_id = 'MOCKFILE' + String(++seq).padStart(4, '0') + '_' + body.slot;
       setTimeout(() => send(res, 200, out), delay);
     });

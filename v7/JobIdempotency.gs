@@ -211,6 +211,9 @@ function apiJobStartV2(body) {
       // 開始が届く前に取り消した作業（JobCancel.gs の印）。行を作らず、配信もしない
       return jobEcho_({ status: 'duplicate', result: 'cancelled' }, body);
     } else {
+      // 同じ予約が別のスマホでもう始まっている・終わっている（JobBookingGuard.gs・2026-12-18）。行を作らず、お客様にも配信しない
+      var taken = (typeof jobBookingConflict_ === 'function') ? jobBookingConflict_(body.bookingId, cid) : null;
+      if (taken) return jobErr_(body, taken.code, false, { jobId: taken.jobId });
       jobId = jobAppendStartRow_(body, cid);
       SpreadsheetApp.flush();
       row = findRow(SHEET_NAMES.JOBS, 'client_id', cid);

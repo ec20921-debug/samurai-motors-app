@@ -172,6 +172,10 @@ function apiJobStartNoticeV2(body) {
     } else if (typeof jobCancelMarked_ === 'function' && jobCancelMarked_(jcid)) {
       return jobEcho_({ status: 'duplicate', result: 'cancelled' }, body);
     } else {
+      // 同じ予約が別のスマホで始まっている（JobBookingGuard.gs）: 知らせは出さない。断るのは開始の本体（apiJobStartV2）
+      if (typeof jobBookingConflict_ === 'function' && jobBookingConflict_(body.bookingId, jcid)) {
+        return jobEcho_({ status: 'duplicate', result: 'booking_taken' }, body);
+      }
       jobId = jobAppendStartRow_(body, jcid);
       SpreadsheetApp.flush();
       row = findRow(SHEET_NAMES.JOBS, 'client_id', jcid);
