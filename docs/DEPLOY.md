@@ -96,7 +96,7 @@ git add field && git commit -m "sync: field/" && git push
 
 ### 配信のたびに確かめる2つ（2026-12-18 Daisuke 指示・恒久）
 
-1. **`field/` と `field-next/` の両方に入れる**。`field-next/`（下タブ・おそうじ・在庫の版）は名前は試し用だが、ティムンさんとナビンさんが本番として使っている。枝 `claude/field-next-multi-job` に main を取り込んで配信する。`field/` との置き場所の違いは2点だけ（`apple-mobile-web-app-title` = "Samurai TEST"・`OSJ_URL` = `../../samurai-osouji/next/`）
+1. **`field/` と `field-next/` の両方に入れる**。`field-next/`（下タブ・おそうじ・在庫の版）は名前は試し用だが、ティムンさんとナビンさんが本番として使っている。枝 `claude/field-next-multi-job` に main を取り込んで配信する。`field/` との違いは4点（`apple-mobile-web-app-title` = "Samurai TEST"・`OSJ_URL` = `../../samurai-osouji/next/`・`manifest.webmanifest` の名前 = "Samurai TEST"・`sw.js` の保存場所の名前 = `sm-fieldnext-`）。**`sw.js` を `sm-field-` のまま出すと、`field/` と `field-next/` が互いの保存を消し合い、電波が無い時に開けなくなる**。push の前に `git diff field-next` で4点が残っているかを見る
    - 2026-12-18、`field/` だけに配信して「全員使えます」と報告した事故があった。報告の前に両方の `APP_VERSION` を見る
 2. **説明動画を新しい画面で作り直す**。Day1 リポで `PYTHONUTF8=1 python tools/app_guide/update.py --check`（変わったアプリが出る）→ 台本と字幕を直す → `update.py field fieldjob`。Drive の同じ名前に上書きするのでリンクは変わらない。動画の更新が終わるまで「完了」と報告しない
 
