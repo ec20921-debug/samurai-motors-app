@@ -26,7 +26,7 @@ function fn(name) {
 }
 const FNS = ['jobKey', 'saveJobList', 'saveFailed', 'saveDraft', 'addJob', 'forgetJob', 'closeJob', 'myJobs', 'jobStarted', 'jobOfItem', 'jobBlank', 'openJob',
   'leaveJob', 'onScreen', 'jobRestored', 'jobsRestore', 'startRejected', 'bkTaken', 'jobTaken', 'takenTxt', 'isDone', 'openItem', 'goStep', 'jobFinished',
-  'setActive', 'pauseJob', 'resumeJob', 'svcSec', 'totalSvcSec', 'canCancelJob'];
+  'setActive', 'pauseJob', 'resumeJob', 'sendPause', 'svcSec', 'totalSvcSec', 'canCancelJob'];
 
 function app(kv, items) {
   let n = 0;
@@ -39,7 +39,8 @@ function app(kv, items) {
       uuid: () => 'cid-' + (++n),
       kvGet: (k) => (kv['!' + k] ? Promise.reject(new Error('read')) : Promise.resolve(kv[k] === undefined ? undefined : structuredClone(kv[k]))),
       kvSet: (k, v) => { kv[k] = JSON.parse(JSON.stringify(v)); return Promise.resolve(); },
-      kvDel: (k) => { delete kv[k]; return Promise.resolve(); }
+      kvDel: (k) => { delete kv[k]; return Promise.resolve(); },
+      enqueue: () => Promise.resolve()
     },
     ppDate: (d) => (d === -1 ? '2026-12-17' : '2026-12-18'),
     render: () => {}, renderJob: () => {}, window: { scrollTo: () => {} },

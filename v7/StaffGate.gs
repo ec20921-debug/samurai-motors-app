@@ -21,12 +21,14 @@
  *       `_fu` must also be active staff.
  *
  * [Mode] ScriptProperty TG_AUTH_MODE (the Phase 2 switch named in TelegramAuth.gs)
- *   - 'audit' (default / missing): never blocks. Records what would have been blocked.
- *   - 'enforce': staff-only actions without a staff identity get AUTH_REQUIRED (retryable:false).
+ *   - 'enforce' (default / missing, since 2026-12-18): staff-only actions without a staff identity get AUTH_REQUIRED.
+ *       retryable:false, except when the staff list itself could not be read (the app keeps the record and retries).
+ *       Why now: the record of 12/12-12/18 shows every staff call passing (ok_link_staff), and only anonymous calls denied.
+ *   - 'audit': never blocks (except STAFF_GATE_ALWAYS_ENFORCE_). Records what would have been blocked.
  *   - If the property cannot be read, the last known mode is used; with nothing known it fails closed (enforce).
  *   - ScriptProperty STAFF_GATE_ENFORCE_ACTIONS (comma list, optional): enforce only these actions while
  *     TG_AUTH_MODE is still audit (e.g. chat_send,chat_history, which only the Telegram job manager calls).
- *   Rollback = set TG_AUTH_MODE back to 'audit' and clear STAFF_GATE_ENFORCE_ACTIONS (no redeploy needed).
+ *   Rollback = set TG_AUTH_MODE to 'audit' and clear STAFF_GATE_ENFORCE_ACTIONS (no redeploy needed).
  *   View the record: run showStaffGateAudit() in the Apps Script editor (not exposed on the web).
  *
  * NOTE: v7 only. TelegramAuth.gs must stay identical in v7/ and v7-operations/, so this file does not touch it.
@@ -34,7 +36,7 @@
 
 var STAFF_ONLY_ACTIONS_ = {
   booking_today: 1, field_partner_shops: 1, field_plates: 1, manual_campaign_list: 1,
-  job_start: 1, job_end: 1, job_cancel: 1, job: 1, job_photo: 1, job_start_notice: 1,
+  job_start: 1, job_end: 1, job_cancel: 1, job: 1, job_photo: 1, job_start_notice: 1, job_pause: 1,
   chat_history: 1, chat_send: 1,
   manual_campaign_create: 1, manual_campaign_settle: 1, manual_campaign_sale: 1
 };
@@ -62,7 +64,7 @@ function staffGateEnforced_(action) {
   try { cache = CacheService.getScriptCache(); } catch (e) { /* ignore */ }
   try {
     var props = PropertiesService.getScriptProperties();
-    var on = String(props.getProperty('TG_AUTH_MODE') || '').trim().toLowerCase() === 'enforce';
+    var on = String(props.getProperty('TG_AUTH_MODE') || '').trim().toLowerCase() !== 'audit';   // 未設定も止める（2026-12-18）
     var list = String(props.getProperty('STAFF_GATE_ENFORCE_ACTIONS') || '');
     if (cache) cache.put('staff_gate_mode', JSON.stringify({ on: on, list: list }), 21600);
     return on || staffGateInList_(list, action);
@@ -81,9 +83,10 @@ function staffGateInList_(list, action) {
   return String(list).split(',').map(function (s) { return s.trim(); }).indexOf(String(action)) >= 0;
 }
 
-function staffGateDenied_(clientId) {
+/** reason = staffGate_ の理由。名簿が読めなかっただけ（一時的な不調）の時は、端末に送り直してもらう＝作業の記録を失わない */
+function staffGateDenied_(clientId, reason) {
   var res = {
-    status: 'error', ok: false, error: 'AUTH_REQUIRED', retryable: false,
+    status: 'error', ok: false, error: 'AUTH_REQUIRED', retryable: reason === 'staff_list_unavailable' || reason === 'error',
     message: 'Staff only. Please open the app again from Telegram or your staff link.'
   };
   if (clientId) res.client_id = String(clientId);   // field/outbox.js moves the record to "review" instead of retrying
@@ -279,7 +282,7 @@ function staffGateAuditSummary_(days) {
   }
   var sheetIds = staffGateReadStaffSheet_();
   return {
-    mode: String(props.getProperty('TG_AUTH_MODE') || 'audit'),
+    mode: String(props.getProperty('TG_AUTH_MODE') || 'enforce (default)'),
     enforceActions: String(props.getProperty('STAFF_GATE_ENFORCE_ACTIONS') || ''),
     staffSheetReadable: !!sheetIds,
     activeStaffCount: sheetIds ? Object.keys(sheetIds).length : 0,

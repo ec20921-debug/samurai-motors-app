@@ -150,7 +150,7 @@ function testBotTokens() {
 //   【手順】v7 の GAS エディタに新規ファイルを作り、この節だけ貼る → 下の2定数に
 //   v7-operations の設定画面と同じ値を貼る（エディタ上のみ。チャット・GitHub に貼らない）
 //   → `setupStaffGateProperties` を ▶ 実行 → ログの「長さ / 照合用」を確認 → ファイルを削除。
-//   TG_AUTH_MODE / STAFF_AUTH_MAX_AGE_SEC はここでは入れない（audit のまま）。
+//   TG_AUTH_MODE / STAFF_AUTH_MAX_AGE_SEC はここでは入れない（未設定＝止める・2026-12-18〜）。
 // ════════════════════════════════════════════════════════════
 const STAFFGATE_OPERATIONS_SPREADSHEET_ID = '';  // v7-operations と同じ値（44文字）
 const STAFFGATE_FIELD_LINK_SECRET         = '';  // v7-operations と同じ値（72文字）
