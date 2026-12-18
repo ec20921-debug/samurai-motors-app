@@ -78,6 +78,35 @@ function manualSaleLinkJob_(rowIndex, bookingId, expectJobId) {
   }
 }
 
+/**
+ * この売上行は、もう「別の作業」と結ばれているか（作業記録の 売上予約ID で見る・2026-12-18）
+ *   両方の作業が現場アプリ v2 の記録（client_id あり）の時だけ true。旧アプリは1つの作業で行が2つできることがあるので、今までどおり同じ仕事とみなす
+ *   読めない時は false（今までどおり＝二重に計上しない側）
+ */
+function manualSaleOwnedByOther_(bookingId, jobId) {
+  if (!bookingId || !jobId) return false;
+  try {
+    var h = getHeaderMap(SHEET_NAMES.JOBS);
+    var cSale = h[JOBS_COL_SALE_BOOKING_], cJob = h['ジョブID'], cCid = h['client_id'];
+    if (!cSale || !cJob || !cCid) return false;
+    var sheet = getSheet(SHEET_NAMES.JOBS);
+    var last = sheet.getLastRow();
+    if (last < 2) return false;
+    var rows = sheet.getRange(2, 1, last - 1, sheet.getLastColumn()).getValues();
+    var mineV2 = false, mineLinked = false, other = false;
+    rows.forEach(function(r) {
+      var linked = String(r[cSale - 1] || '').trim() === String(bookingId);
+      var v2 = !!String(r[cCid - 1] || '').trim();
+      if (String(r[cJob - 1] || '') === String(jobId)) { mineV2 = mineV2 || v2; mineLinked = mineLinked || linked; }
+      else if (linked && v2) other = true;
+    });
+    return other && mineV2 && !mineLinked;
+  } catch (e) {
+    Logger.log('⚠️ manualSaleOwnedByOther_: ' + e);
+    return false;
+  }
+}
+
 /** 予約シートの予約IDの集合 { id: true }（毎時シンクが「売上予約ID」の行き先がまだあるか確かめる用）。読めない時は null */
 function manualSalesBookingIdSet_() {
   try {
@@ -225,6 +254,12 @@ function recordManualJobSaleIfNeeded_(body, sourceAction, opts) {
     var linkJobId = String(opts.linkJobId || opts.jobId || '');
     try {
       var existingId = findBookingIdByMemoKey_(dedupeKey);
+      // 2026-12-18: 個人のお客さんでナンバー未入力だと、同じ日・同じ車種・同じ金額の2台目がキーの重なりで売上から漏れていた。
+      //   見つかった売上行がもう別の作業と結ばれている時は別の仕事とみなし、ジョブIDまで入れたキーで見直す（店払いと同じ形）
+      if (existingId && !shopPays && !plate && manualSaleOwnedByOther_(existingId, linkJobId)) {
+        dedupeKey += ':' + linkJobId;
+        existingId = findBookingIdByMemoKey_(dedupeKey);
+      }
       if (existingId) {
         Logger.log('ℹ️ 手動ジョブ売上は計上済み（' + dedupeKey + ' → ' + existingId + '）');
         // 2026-10-31: 以前の書き戻しが失敗した行・導入前の行は、ここで番号を結ぶ（ロックの外で）

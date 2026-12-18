@@ -16,9 +16,9 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const V7 = path.join(__dirname, '..', 'v7');
-const FILES = ['FieldShopMode.gs', 'FieldPayment.gs', 'ManualSales.gs'];
+const FILES = ['FieldShopMode.gs', 'FieldPayment.gs', 'ManualSales.gs', 'ManualCustomerLink.gs'];
 
-const JOB_HEADERS = ['ジョブID', '予約ID', '作業状態', '開始時刻', '完了時刻', '車種', '料金(USD)', '支払区分', 'v2記録(JSON)', '提携店ID', '売上予約ID'];
+const JOB_HEADERS = ['ジョブID', '予約ID', '作業状態', '開始時刻', '完了時刻', '車種', '料金(USD)', '支払区分', 'v2記録(JSON)', '提携店ID', '売上予約ID', 'client_id'];
 const BOOKING_HEADERS = ['予約ID', '管理者メモ'];
 const headerMap = (headers) => headers.reduce((m, h, i) => { m[h] = i + 1; return m; }, {});
 
@@ -218,4 +218,49 @@ test('書き戻しの単体: 行番号や予約IDが無い・列が無い・行�
   ctx.getHeaderMap = hm;
   ctx.updateRow = () => { throw new Error('sheet busy'); };
   assert.equal(ctx.manualSaleLinkJob_(2, 'BK-Z'), false);
+});
+
+// ── 2026-12-18: 個人のお客さん・ナンバー未入力・同じ日・同じ車種・同じ金額の2台目 ──
+function privateRow(jobId, cid, sale, car) {
+  const r = jobRow(jobId, 15, { payment_type: 'aba' }, sale);
+  r[JOB_HEADERS.indexOf('支払区分')] = 'aba'; r[JOB_HEADERS.indexOf('提携店ID')] = '';
+  if (car) r[JOB_HEADERS.indexOf('車種')] = car;
+  r.push(cid || '');
+  return r;
+}
+test('ナンバー未入力の2台目も1台ずつ計上し、もう一度流しても増えない', () => {
+  const { ctx, appended, updated } = loadV7([privateRow('JOB-A', 'cid-a'), privateRow('JOB-B', 'cid-b'), privateRow('JOB-C', 'cid-c')]);
+  assert.equal(ctx.syncMissingManualJobSales(), 3);
+  assert.equal(new Set(updated.map((u) => u['売上予約ID'])).size, 3, '作業ごとに別の売上');
+  assert.equal(ctx.syncMissingManualJobSales(), 0);
+  assert.equal(appended.length, 3);
+});
+test('2台目の番号の書き戻しだけ失敗していたら、作り直さず番号を結ぶ', () => {
+  const t = loadV7([privateRow('JOB-A', 'cid-a'), privateRow('JOB-B', 'cid-b')]);
+  assert.equal(t.ctx.syncMissingManualJobSales(), 2);
+  const rows = t.ctx.getSheet('作業記録').rows, col = JOB_HEADERS.indexOf('売上予約ID');
+  const ids = [rows[1][col], rows[2][col]];
+  [1, 2].forEach((i) => {
+    const keep = rows[i][col]; rows[i][col] = '';
+    assert.equal(t.ctx.syncMissingManualJobSales(), 0);
+    if (rows[i][col] !== keep) assert.fail('番号が変わった: ' + rows[i][col]);
+  });
+  assert.equal(t.appended.length, 2); assert.notEqual(ids[0], ids[1]);
+});
+test('ナンバーあり・旧アプリの行（client_id なし）は今までどおり同じ仕事とみなす（二重に計上しない）', () => {
+  assert.equal(loadV7([privateRow('JOB-A', 'cid-a', '', 'Mock / 1A-0001'), privateRow('JOB-B', 'cid-b', '', 'Mock / 1A-0001')]).ctx.syncMissingManualJobSales(), 1);
+  assert.equal(loadV7([privateRow('JOB-A', ''), privateRow('JOB-B', '')]).ctx.syncMissingManualJobSales(), 1);
+  assert.equal(loadV7([privateRow('JOB-A', 'cid-a'), privateRow('JOB-B', '')]).ctx.syncMissingManualJobSales(), 1);
+});
+test('QR連携の逆引き: 自分の売上行だけを返し、同じ車種・同じ金額の別のお客さんの行は拾わない', () => {
+  const t = loadV7([privateRow('JOB-A', 'cid-a'), privateRow('JOB-B', 'cid-b')]);
+  t.ctx.syncMissingManualJobSales();
+  const read = (i) => ({ rowIndex: i, data: t.ctx.readRow('作業記録', i) });
+  const a = read(2), b = read(3);
+  assert.equal(t.ctx.findManualSaleBookingRowForJobs_([a]).data['予約ID'], a.data['売上予約ID']);
+  assert.equal(t.ctx.findManualSaleBookingRowForJobs_([b]).data['予約ID'], b.data['売上予約ID']);
+  // 2台目の売上行がまだ無い（番号も無い）時は「見つからない」
+  const bk = t.ctx.getSheet('予約').rows; bk.splice(bk.findIndex((r) => r[0] === b.data['売上予約ID']), 1);
+  t.ctx.getSheet('作業記録').rows[2][JOB_HEADERS.indexOf('売上予約ID')] = '';
+  assert.equal(t.ctx.findManualSaleBookingRowForJobs_([read(3)]), null);
 });

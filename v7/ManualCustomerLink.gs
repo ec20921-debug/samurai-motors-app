@@ -283,7 +283,13 @@ function findManualSaleBookingRowForJobs_(rows) {
 
       var dedupeKey = 'MS:' + Utilities.formatDate(fin, tz, 'yyyyMMdd') + ':' +
                       (plate || carModel) + ':' + amount;
-      var bkRow = findBookingRowByMemoNeedle_(dedupeKey);
+      // 2026-12-18: ジョブIDまで入ったキー（店払い・ナンバー未入力の2台目）を先に見る。短いキーの行は、別の作業の売上なら使わない
+      var jobIdM = String(d['ジョブID'] || '');
+      var bkRow = jobIdM ? findBookingRowByMemoNeedle_(dedupeKey + ':' + jobIdM) : null;
+      if (!bkRow) {
+        bkRow = findBookingRowByMemoNeedle_(dedupeKey);
+        if (bkRow && manualSaleOwnedByOther_(String(bkRow.data['予約ID'] || ''), jobIdM)) bkRow = null;
+      }
       if (bkRow) return bkRow;
     }
   } catch (e) {
@@ -305,7 +311,7 @@ function findBookingRowByMemoNeedle_(needle) {
   if (!memoCol) return null;
   var memos = sheet.getRange(2, memoCol, lastRow - 1, 1).getValues();
   for (var i = memos.length - 1; i >= 0; i--) {
-    if (String(memos[i][0] || '').indexOf(needle) !== -1) {
+    if (memoHasKey_(String(memos[i][0] || ''), needle)) {   // キーがそのまま入っている行だけ（ManualSales.gs）
       var rowIndex = i + 2;
       return { rowIndex: rowIndex, data: readRow(SHEET_NAMES.BOOKINGS, rowIndex) };
     }

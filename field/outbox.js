@@ -25,7 +25,7 @@
   var KEEP_SENT_MS = 7 * 24 * 3600 * 1000;
   var KEEPALIVE_MAX = 60000;    // これより小さい本文（バイト数）は keepalive で送る（ブラウザの上限は合計 64KB）
   var DEP_TRIES = 3;            // 写真がこの回数送れなければ、開始・終了はその写真を待たない（[H1] 売上・請求を写真で止めない）
-  var JOB_KINDS = { job_start: 1, job_end: 1, job_photo: 1, job_start_notice: 1 };   // 作業にひも付く記録（取り消しで捨てる対象）
+  var JOB_KINDS = { job_start: 1, job_end: 1, job_photo: 1, job_start_notice: 1, job_pause: 1 };   // 作業にひも付く記録（取り消しで捨てる対象）
   var CANCEL_WAIT_MS = 95000;   // 取り消しが送信ループの終わりを待つ上限（1件の送信の上限 TIMEOUT_MS より少し長く）
 
   // 2026-11-09 現場の「⚠ IndexedDB」（Run Kosal・お店の仕事の「正しい・送る」で保存できない）:

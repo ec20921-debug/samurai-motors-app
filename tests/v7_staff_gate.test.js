@@ -6,7 +6,7 @@
  * .gs を Node の vm に読み込み、シート・キャッシュ・Telegram はスタブで置き換える（本番には触れない）。
  *   - 署名つき（Telegram）: スタッフマスターの有効なスタッフ・管理グループのメンバーだけ通す／24時間より古い署名は通さない
  *   - ホーム画面アプリ（専用リンク）: v7-operations FieldLink.gs と同じ鍵＋有効なスタッフだけ通す
- *   - TG_AUTH_MODE が enforce の時（または STAFF_GATE_ENFORCE_ACTIONS に入れた操作）だけ止める。設定が読めない時は止める側
+ *   - TG_AUTH_MODE が未設定・enforce なら止める（2026-12-18〜）。audit の時は記録だけ（STAFF_GATE_ENFORCE_ACTIONS に入れた操作は止める）。設定が読めない時は止める側
  *   - 記録にはユーザー ID を残さない（末尾4桁だけ）・匿名の拒否は間引いて記録する
  *   - booking_init の電話番号は、署名で確かめた本人にだけ返す
  * ※ このファイルは v7/ の外に置く（v7/ の .js は clasp push で本番に送られるため）
@@ -152,21 +152,23 @@ test('スタッフ一覧: 読めない時は通さない（管理グループは
   assert.equal(check(t, initData(STAFF_ID), '', '').via, 'tg_staff');
 });
 
-test('モード: 未設定は記録だけ・enforce で止める・設定が読めない時は止める側・操作ごとの先行 enforce', () => {
-  assert.equal(makeCtx(BASE_PROPS).ctx.staffGateEnforced_('booking_today'), false);
+test('モード: 未設定・enforce で止める・audit は記録だけ・設定が読めない時は止める側・操作ごとの先行 enforce', () => {
+  assert.equal(makeCtx(BASE_PROPS).ctx.staffGateEnforced_('booking_today'), true);
+  const audit = Object.assign({}, BASE_PROPS, { TG_AUTH_MODE: 'audit' });
+  assert.equal(makeCtx(audit).ctx.staffGateEnforced_('booking_today'), false);
   // 車の候補一覧は、記録だけの設定（audit）でも常に止める（2026-12-02）
-  assert.equal(makeCtx(BASE_PROPS).ctx.staffGateEnforced_('field_plates'), true);
+  assert.equal(makeCtx(audit).ctx.staffGateEnforced_('field_plates'), true);
   assert.equal(makeCtx(Object.assign({}, BASE_PROPS, { TG_AUTH_MODE: ' Enforce ' })).ctx.staffGateEnforced_('booking_today'), true);
   const broken = makeCtx(BASE_PROPS);
   broken.opts.propsThrow = true;
   assert.equal(broken.ctx.staffGateEnforced_('booking_today'), true);
-  const early = makeCtx(Object.assign({}, BASE_PROPS, { STAFF_GATE_ENFORCE_ACTIONS: 'chat_send, chat_history' }));
+  const early = makeCtx(Object.assign({}, BASE_PROPS, { TG_AUTH_MODE: 'audit', STAFF_GATE_ENFORCE_ACTIONS: 'chat_send, chat_history' }));
   assert.equal(early.ctx.staffGateEnforced_('chat_send'), true);
   assert.equal(early.ctx.staffGateEnforced_('booking_today'), false);
 });
 
-test('audit（未設定）: 止めずにこれまでどおり返し、判定だけ記録する（ID は末尾4桁だけ・匿名は間引く）', () => {
-  const t = makeCtx(BASE_PROPS);
+test('audit: 止めずにこれまでどおり返し、判定だけ記録する（ID は末尾4桁だけ・匿名は間引く）', () => {
+  const t = makeCtx(Object.assign({}, BASE_PROPS, { TG_AUTH_MODE: 'audit' }));
   assert.equal(t.ctx.doGet({ parameter: { action: 'booking_today' } }).status, 'ok');
   assert.equal(t.ctx.doGet({ parameter: { action: 'booking_today' } }).status, 'ok');
   assert.equal(t.ctx.doGet({ parameter: { action: 'booking_today', _tg: initData(STRANGER_ID) } }).status, 'ok');
@@ -182,8 +184,8 @@ test('audit（未設定）: 止めずにこれまでどおり返し、判定だ�
   assert.equal(t.ctx.doGet({ parameter: { action: 'staff_gate_audit' } }).status, 'error');   // ウェブには出さない
 });
 
-test('enforce: 本人確認の無い呼び出しは止め、スタッフは通す（GET・POST とも）', () => {
-  const t = makeCtx(Object.assign({}, BASE_PROPS, { TG_AUTH_MODE: 'enforce' }));
+test('未設定（＝止める）: 本人確認の無い呼び出しは止め、スタッフは通す（GET・POST とも）', () => {
+  const t = makeCtx(BASE_PROPS);
   assert.equal(t.ctx.doGet({ parameter: { action: 'booking_today' } }).error, 'AUTH_REQUIRED');
   assert.equal(t.ctx.doGet({ parameter: { action: 'booking_today', _tg: initData(STAFF_ID) } }).status, 'ok');
   assert.equal(t.ctx.doGet({ parameter: { action: 'booking_today', _fu: STAFF_ID, _fk: linkKey(STAFF_ID) } }).status, 'ok');
@@ -200,7 +202,7 @@ test('enforce: 本人確認の無い呼び出しは止め、スタッフは通�
 });
 
 test('送り主: _authUserId は署名で確かめた本人だけ・_staffUserId は StaffGate が通したスタッフ（署名／専用リンク）。画面が送った値は使わない（2026-10-31）', () => {
-  const t = makeCtx(BASE_PROPS);
+  const t = makeCtx(Object.assign({}, BASE_PROPS, { TG_AUTH_MODE: 'audit' }));
   const post = (body) => t.ctx.doPost({ postData: { contents: JSON.stringify(body) } });
   post({ action: 'chat_send', chatId: '999', message: 'tg', _tg: initData(STAFF_ID) });
   post({ action: 'chat_send', chatId: '999', message: 'link', _fu: STAFF_ID, _fk: linkKey(STAFF_ID) });
@@ -211,11 +213,23 @@ test('送り主: _authUserId は署名で確かめた本人だけ・_staffUserId
   assert.deepEqual(t.calls.map((c) => c._staffUserId), [STAFF_ID, STAFF_ID, '', '', '']);
 });
 
+test('名簿が読めないだけの時は retryable:true（端末が記録を持ったまま送り直す）・鍵ちがいは送り直さない（2026-12-18）', () => {
+  const t = makeCtx(BASE_PROPS);
+  const post = (key) => t.ctx.doPost({ postData: { contents: JSON.stringify({ action: 'chat_send', client_id: 'c-9', _fu: STAFF_ID, _fk: key }) } });
+  t.opts.sheetThrow = true;
+  const r = post(linkKey(STAFF_ID));
+  assert.equal(r.error, 'AUTH_REQUIRED'); assert.equal(r.retryable, true); assert.equal(r.client_id, 'c-9');
+  assert.equal(post(linkKey(STRANGER_ID)).retryable, false);
+  assert.equal(t.calls.length, 0);
+  t.opts.sheetThrow = false;
+  assert.equal(post(linkKey(STAFF_ID)).status, 'ok', '直ったら通る');
+});
+
 test('スタッフ専用でない操作は判定しない', () => {
   const { ctx } = makeCtx(Object.assign({}, BASE_PROPS, { TG_AUTH_MODE: 'enforce' }));
   ['booking_init', 'booking_create', 'booking_register_customer', 'booking_slots', 'menu_prices', 'ping', 'constructor']
     .forEach((a) => assert.equal(ctx.isStaffOnlyAction_(a), false, a));
-  ['chat_send', 'chat_history', 'job', 'job_start', 'job_end', 'booking_today'].forEach((a) => assert.equal(ctx.isStaffOnlyAction_(a), true, a));
+  ['chat_send', 'chat_history', 'job', 'job_start', 'job_end', 'job_pause', 'booking_today'].forEach((a) => assert.equal(ctx.isStaffOnlyAction_(a), true, a));
 });
 
 test('booking_init: 電話番号は署名で確かめた本人にだけ返す（24時間以内）', () => {

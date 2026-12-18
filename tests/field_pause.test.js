@@ -34,8 +34,10 @@ function ctx() {
     constructor(...a) { super(...(a.length ? a : [clock.now])); }
     static now() { return clock.now; }
   };
-  const c = vm.createContext({ Date: FakeDate });
-  vm.runInContext(['svcSec', 'totalSvcSec', 'workSec', 'setActive', 'pauseSec', 'pauseJob', 'resumeJob'].map(fn).join('\n'), c);
+  const sent = [];
+  let n = 0;
+  const c = vm.createContext({ Date: FakeDate, sent, Outbox: { uuid: () => 'pz-' + (++n), enqueue: (kind, p, o) => { sent.push({ kind, p, o }); return Promise.reject(new Error('満杯')); } } });
+  vm.runInContext(['svcSec', 'totalSvcSec', 'workSec', 'setActive', 'pauseSec', 'pauseJob', 'resumeJob', 'sendPause'].map(fn).join('\n'), c);
   c.clock = clock;
   return c;
 }
@@ -106,4 +108,24 @@ test('中断の文言が日本語・クメール語の両方にある', () => {
 test('作業の送信に中断の記録が入る・完了は中断を閉じてから', () => {
   assert.match(HTML, /pause_sec: Math\.round\(pauseSec\(c\)\), pauses: c\.pauses \|\| \[\]/);
   assert.match(HTML, /c\.step === 'work'\) \{ resumeJob\(c\); setActive\(c, null\); c\.endAt/);
+});
+
+test('中断・再開を理由つきで送る。順番は 開始 → 中断 → 再開 → 次の中断（2026-12-18）', () => {
+  const c = ctx(), job = newJob(c); job.jobCid = 'job-1';
+  c.pauseJob(job, 'power'); c.pauseJob(job, 'rain'); c.clock.now += 40 * MIN; c.resumeJob(job); c.resumeJob(job); c.pauseJob(job);
+  const s = JSON.parse(JSON.stringify(c.sent));
+  assert.deepEqual(s.map((x) => [x.kind, x.p.state, x.p.reason, x.o.after, x.p.client_id, x.p.job_client_id]), [
+    ['job_pause', 'pause', 'power', 'job-1', 'pz-1', 'job-1'], ['job_pause', 'resume', 'power', 'pz-1', 'pz-2', 'job-1'], ['job_pause', 'pause', 'other', 'pz-2', 'pz-3', 'job-1']]);
+  assert.equal(Date.parse(s[1].p.at) - Date.parse(s[1].p.from), 40 * MIN);
+  assert.equal(job.pauses[0].why, 'power');
+});
+
+test('理由は5つ＋やめる。文言は日本語・クメール語の両方にあり、取り消しで一緒に捨てる', () => {
+  const why = vm.runInNewContext(HTML.match(/var PAUSE_WHY = (\[.*\]);/)[1]).map((w) => w[0]);
+  assert.deepEqual(Array.from(why), ['power', 'rain', 'cust', 'break', 'other']);
+  ['q', 'back'].concat(Array.from(why)).forEach((k) => {
+    assert.match(HTML, new RegExp("pz_" + k + ":'[^']+'")); assert.match(HTML, new RegExp('"pz_' + k + '":"[\\u1780-\\u17ff]'));
+  });
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'field', 'outbox.js'), 'utf8'), /JOB_KINDS = \{[^}]*job_pause: 1/);
+  assert.match(HTML, /JOB_REC = \{[^}]*job_pause: 1/);
 });

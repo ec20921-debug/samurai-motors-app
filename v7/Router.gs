@@ -30,6 +30,7 @@
  *     - job_end                     : 作業終了通知
  *     - job_photo                   : 写真を1枚ずつ先に受け取る（開始・終了は file_id で届く・JobPhotoPre.gs）
  *     - job_start_notice            : 写真が送り切れていない時の、文字だけの作業開始の知らせ（JobPhotoPre.gs）
+     - job_pause                   : 作業の中断・再開を理由つきで管理グループへ（JobPause.gs）
      - job_cancel                  : 作業の取り消し（アプリのテスト・押し間違い。予約なしの作業だけ・JobCancel.gs）
  *     - job                         : 最終データ送信（写真付き）
  *     - chat_history                : 顧客チャット履歴取得
@@ -40,7 +41,7 @@
  *     - tg_relay / tg_drain / tg_ping : Supabase の受付から（TgRelay.gs・合言葉 TG_RELAY_KEY）
  *   ★スタッフ専用（StaffGate.gs）: booking_today / field_partner_shops / field_plates / manual_campaign_list /
  *     job_start / job_end / job_cancel / job / chat_history / chat_send / manual_campaign_create / _settle / _sale。
- *     TG_AUTH_MODE=enforce の時だけ止める（未設定・audit は記録だけ）。判定の記録は GAS エディタで
+ *     未設定・enforce は止める（2026-12-18〜）。TG_AUTH_MODE=audit の時だけ記録だけにする。判定の記録は GAS エディタで
  *     showStaffGateAudit() を実行して見る（公開しない）
  */
 
@@ -55,7 +56,7 @@ function doGet(e) {
     // 2026-10-30: staff-only actions (StaffGate.gs). audit = record only / enforce = block
     if (e && e.parameter && isStaffOnlyAction_(action)) {
       var gateG = staffGate_(action, extractInitData_(e.parameter), e.parameter._fu || '', e.parameter._fk || '', '');
-      if (!gateG.allowed && staffGateEnforced_(action)) return jsonResponse(staffGateDenied_(''));
+      if (!gateG.allowed && staffGateEnforced_(action)) return jsonResponse(staffGateDenied_('', gateG.reason));
     }
     if (e && e.parameter) {
       delete e.parameter._fu; delete e.parameter._fk;   // field link credentials stop here
@@ -165,7 +166,7 @@ function doPost(e) {
     var staffUserId = '';
     if (isStaffOnlyAction_(action)) {
       var gateP = staffGate_(action, extractInitData_(body), body._fu || '', body._fk || '', body.client_id ? 'cid' : '');
-      if (!gateP.allowed && staffGateEnforced_(action)) return jsonResponse(staffGateDenied_(body.client_id || ''));
+      if (!gateP.allowed && staffGateEnforced_(action)) return jsonResponse(staffGateDenied_(body.client_id || '', gateP.reason));
       if (gateP.allowed) staffUserId = String(gateP.userId || '');
     }
     delete body._fu; delete body._fk;   // field link credentials stop here
@@ -216,6 +217,11 @@ function doPost(e) {
       // 2026-11-05: 現場アプリの「この作業を取り消す（アプリのテスト・押し間違い）」（JobCancel.gs）
       case 'job_cancel':
         result = apiJobCancelV2(body);
+        break;
+
+      // 2026-12-18: 作業の中断・再開を理由つきで管理グループへ（JobPause.gs）
+      case 'job_pause':
+        result = apiJobPauseV2(body);
         break;
 
       case 'job':

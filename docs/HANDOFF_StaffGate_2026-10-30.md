@@ -99,3 +99,11 @@ GAS エディタ（v7）で `showStaffGateAudit` を実行 → 実行ログ:
 - 手順5: `?action=auth_audit`（v7）は 10/28〜10/30 に `chat_send` / `chat_history` の記録が**1件もない**（旧フロントは署名を付けておらず他アクションは全て `missing`）。新フロント配信後の実利用を待ってから手順6を判断する
 - 補足: 予約画面・社内画面は配信リポではなく **開発リポ（公開）の GitHub Pages** から出ている（`BOOKING_MINIAPP_URL` / `INTERNAL_MINIAPP_URL` が `ec20921-debug.github.io/samurai-motors-app/`）→ main push の時点で新フロントは公開済み。DEPLOY.md の「配信は miniapp のみ」と食い違う
 - **2026-10-31 夕 手順1 完了**: v7 エディタの一時ファイルから `OPERATIONS_SPREADSHEET_ID`（長さ44・`8d194d7c`）と `FIELD_LINK_SECRET`（長さ72・`7d9eed5c`）を登録。v7-operations と照合用が一致。`TG_AUTH_MODE` なし（audit）。確認結果 = `staffSheetReadable=true activeStaff=3 fieldLinkConfigured=true`。一時ファイルは削除済み。→ StaffLookup（作業記録のスタッフID）もこの時点から動く
+
+## 止める側への切り替え（2026-12-18・コードの既定を変更）
+
+- `showStaffGateAudit`（12/12〜12/18）: スタッフの操作はすべて `ok_link_staff`。`link_bad`・`link_not_staff` は0件。拒否の候補は、鍵なしの `booking_today` だけ
+- v7 の設定画面は行を足せない（50個超）ので、**`TG_AUTH_MODE` が未設定なら止める**ように既定を変えた。上の「未設定・audit は記録だけ」は `audit` だけになる
+- 戻し方: `v7/rollback.cmd` で前の版に戻す。または GAS エディタの一時関数で `TG_AUTH_MODE` = `audit` を入れる
+- スタッフマスターが読めないだけの時の拒否は `retryable: true`（端末が記録を持ったまま送り直す）
+- 未確認: 業務ミニアプリ（Telegram）からの `job`・`chat_*`・`manual_campaign_*` は7日間使われておらず、記録が無い。鍵か署名は付く作りになっている

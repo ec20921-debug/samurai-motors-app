@@ -64,7 +64,7 @@ http.createServer((req, res) => {
       }
       const rec = { job: body.job_client_id || '', bookingId: body.bookingId || '', car: body.carModel || '', duration: body.duration, at: new Date().toISOString().slice(11, 23), action: body.action, size: raw.length, slot: body.slot || '', phase: body.phase || '',
                     linkToken: body.linkToken || '', customer_ref: (body.v2 && body.v2.customer_ref) || '', plate: body.plate || '',
-                    inline: (body.beforePhotos || body.afterPhotos || []).length, refs: body.photo_refs || null, late: body.late || 0 };
+                    inline: (body.beforePhotos || body.afterPhotos || []).length, refs: body.photo_refs || null, late: body.late || 0, state: body.state || '', reason: body.reason || '' };
       log.push(rec);
       const out = { status: 'ok', client_id: body.client_id || '' };
       if (taken && body.action === 'job_start' && body.bookingId === 'BK-MOCK-1') { out.status = 'error'; out.error = 'BOOKING_TAKEN'; out.retryable = false; }
