@@ -330,3 +330,24 @@ test('[H2][M2] 画面側: 開始・終了を箱に入れる時に、先送りが
   assert.match(html, /function queueStart\(c\) \{ return boxList\(\)\.then/);
   assert.match(html, /function queueEnd\(c\) \{ return boxList\(\)\.then/);
 });
+
+test('中断の知らせは「要確認」に出さない: 開始が断られた時も・サーバーが断った時も黙ってあきらめ、ほかの記録は今までどおり（2026-12-18）', async () => {
+  const pz = (cid) => ({ client_id: cid, job_client_id: JOB, state: 'pause', reason: 'power' });
+  const a = loadOutbox((b) => (b.action === 'job_start' ? { status: 'error', error: 'BOOKING_TAKEN', retryable: false, client_id: b.client_id } : okServer(b)));
+  await a.Outbox.start({ url: 'https://gas.example/exec', appVersion: 't' });
+  await a.Outbox.enqueue('job_start', startRec());
+  await a.Outbox.enqueue('job_pause', pz('pz-0001'), { after: JOB });
+  await a.Outbox.enqueue('job_pause', pz('pz-0002'), { after: 'pz-0001' });
+  await flushAll(a.Outbox);
+  const st = Object.fromEntries((await a.Outbox.all()).map((r) => [r.client_id, r.status]));
+  assert.equal(st[JOB], 'review'); assert.equal(st['pz-0001'], 'sent');
+  assert.ok(st['pz-0002'] !== 'review');
+  const b = loadOutbox((x) => (x.action === 'job_pause' ? { status: 'error', error: 'X', retryable: false, client_id: x.client_id } : okServer(x)));
+  await b.Outbox.start({ url: 'https://gas.example/exec', appVersion: 't' });
+  await b.Outbox.enqueue('job_start', startRec());
+  await b.Outbox.enqueue('job_pause', pz('pz-0001'), { after: JOB });
+  await b.Outbox.enqueue('job_end', { client_id: 'end-0001', job_client_id: JOB, afterPhotos: [], v2: {} });
+  await flushAll(b.Outbox);
+  assert.deepEqual((await b.Outbox.all()).map((r) => r.status), ['sent', 'sent', 'sent']);
+  assert.ok(kinds(b.posts).indexOf('job_end') > 0);
+});

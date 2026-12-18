@@ -92,12 +92,13 @@ function manualSaleOwnedByOther_(bookingId, jobId) {
     var sheet = getSheet(SHEET_NAMES.JOBS);
     var last = sheet.getLastRow();
     if (last < 2) return false;
-    var rows = sheet.getRange(2, 1, last - 1, sheet.getLastColumn()).getValues();
+    var col = function(c) { return sheet.getRange(2, c, last - 1, 1).getValues(); };   // 長い記録の列は読まない
+    var sales = col(cSale), jobs = col(cJob), cids = col(cCid);
     var mineV2 = false, mineLinked = false, other = false;
-    rows.forEach(function(r) {
-      var linked = String(r[cSale - 1] || '').trim() === String(bookingId);
-      var v2 = !!String(r[cCid - 1] || '').trim();
-      if (String(r[cJob - 1] || '') === String(jobId)) { mineV2 = mineV2 || v2; mineLinked = mineLinked || linked; }
+    jobs.forEach(function(j, i) {
+      var linked = String(sales[i][0] || '').trim() === String(bookingId);
+      var v2 = !!String(cids[i][0] || '').trim();
+      if (String(j[0] || '') === String(jobId)) { mineV2 = mineV2 || v2; mineLinked = mineLinked || linked; }
       else if (linked && v2) other = true;
     });
     return other && mineV2 && !mineLinked;
@@ -254,17 +255,22 @@ function recordManualJobSaleIfNeeded_(body, sourceAction, opts) {
     var linkJobId = String(opts.linkJobId || opts.jobId || '');
     try {
       var existingId = findBookingIdByMemoKey_(dedupeKey);
+      var secondCar = false;   // 同じ日・同じ車種・同じ金額の2台目として計上する
       // 2026-12-18: 個人のお客さんでナンバー未入力だと、同じ日・同じ車種・同じ金額の2台目がキーの重なりで売上から漏れていた。
       //   見つかった売上行がもう別の作業と結ばれている時は別の仕事とみなし、ジョブIDまで入れたキーで見直す（店払いと同じ形）
       if (existingId && !shopPays && !plate && manualSaleOwnedByOther_(existingId, linkJobId)) {
         dedupeKey += ':' + linkJobId;
         existingId = findBookingIdByMemoKey_(dedupeKey);
+        secondCar = !existingId;
       }
       if (existingId) {
         Logger.log('ℹ️ 手動ジョブ売上は計上済み（' + dedupeKey + ' → ' + existingId + '）');
-        // 2026-10-31: 以前の書き戻しが失敗した行・導入前の行は、ここで番号を結ぶ（ロックの外で）
-        lock.releaseLock(); lock = null;
-        if (linkRowIndex && existingId.indexOf('BK-') === 0) manualSaleLinkJob_(linkRowIndex, existingId, linkJobId);
+        // 2026-10-31: 以前の書き戻しが失敗した行・導入前の行は、ここで番号を結ぶ
+        // 2026-12-18: ロックの中で結ぶ（外だと、同時に終わった2台目が「まだ誰とも結ばれていない売上」を見て自分の売上と取り違える）
+        if (linkRowIndex && existingId.indexOf('BK-') === 0) {
+          manualSaleLinkJob_(linkRowIndex, existingId, linkJobId);
+          if (typeof SpreadsheetApp !== 'undefined') SpreadsheetApp.flush();
+        }
         return null;
       }
 
@@ -332,7 +338,9 @@ function recordManualJobSaleIfNeeded_(body, sourceAction, opts) {
               (agreed ? '・お店と決めた金額' : listPrice > amount ? '・定価 $' + listPrice + (shopRate ? '・お店 ' + shopRate + '%' : '') : '') + '）'
             : '（清算済み）') + '\n' +
           '👤 ' + (name || '-') +
-          (carModel ? ' / ' + carModel : '') + (plate ? ' / ' + plate : '');
+          (carModel ? ' / ' + carModel : '') + (plate ? ' / ' + plate : '') +
+          // 2台のスマホで同じ車を別々に記録した時は二重になるので、人が見て気づけるようにする（2026-12-18）
+          (secondCar ? '\n⚠️ 同じ日・同じ車種・同じ金額の売上がもう1件あります（ナンバー未入力）。別の車ならこのままで大丈夫です。同じ車を2回記録していたら二重です。行は消さずに（毎時の見直しで戻ります）システム担当へ知らせてください' : '');
         sendMessage(BOT_TYPE.BOOKING, cfg.adminGroupId, text, {});
       } catch (eNotify) {
         Logger.log('⚠️ 手動ジョブ売上 通知失敗（記録は成功）: ' + eNotify);
@@ -340,9 +348,10 @@ function recordManualJobSaleIfNeeded_(body, sourceAction, opts) {
 
       Logger.log('✅ 手動ジョブ売上 計上: ' + newBookingId + ' $' + amount +
                  '（' + sourceAction + '・' + dedupeKey + '）');
-      // 2026-10-31: 作った売上行の番号を作業記録「売上予約ID」へ（作業↔売上を番号で結ぶ。ロックの外で・失敗しても売上は計上済み）
-      lock.releaseLock(); lock = null;
+      // 2026-10-31: 作った売上行の番号を作業記録「売上予約ID」へ（作業↔売上を番号で結ぶ。失敗しても売上は計上済み）
+      // 2026-12-18: 書き込みを確定させてからロックを放す（次に終わった作業が、この売上の持ち主を見分けられるように）
       if (linkRowIndex) manualSaleLinkJob_(linkRowIndex, newBookingId, linkJobId);
+      if (typeof SpreadsheetApp !== 'undefined') SpreadsheetApp.flush();
       return newBookingId;
     } finally {
       if (lock) lock.releaseLock();

@@ -246,3 +246,14 @@ test('booking_init: 電話番号は署名で確かめた本人にだけ返す（
   assert.equal(ctx.apiBookingInit({ chatId: '555', _authUserId: '777', _authAgeSec: '60' }).customer.phone, '');
   assert.equal(ctx.apiBookingInit({ chatId: '555' }).customer.name, 'Kim');   // 名前・顧客IDはこれまでどおり（予約画面が使う）
 });
+
+test('管理グループを確かめられない時・署名が古いだけの時も送り直せる。本当にスタッフでない人は送り直さない（2026-12-18）', () => {
+  const t = makeCtx(BASE_PROPS);
+  const post = (tg) => t.ctx.doPost({ postData: { contents: JSON.stringify({ action: 'chat_send', client_id: 'c', _tg: tg, _tgInitData: tg }) } });
+  assert.equal(post(initData(STRANGER_ID)).retryable, false);
+  assert.equal(post(initData(STAFF_ID, 25 * 3600)).retryable, true);
+  t.cache.clear(); t.ctx.isAdminGroupMember_ = () => null;
+  assert.equal(post(initData(STRANGER_ID)).retryable, true);
+  assert.equal(post(initData(STRANGER_ID)).retryable, true, 'キャッシュ中も同じ');
+  assert.equal(t.calls.length, 0);
+});
