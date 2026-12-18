@@ -264,3 +264,22 @@ test('QR連携の逆引き: 自分の売上行だけを返し、同じ車種・�
   t.ctx.getSheet('作業記録').rows[2][JOB_HEADERS.indexOf('売上予約ID')] = '';
   assert.equal(t.ctx.findManualSaleBookingRowForJobs_([read(3)]), null);
 });
+test('2台目の知らせにだけ「もう1件あります」が付く・番号の書き戻しはロックの中', () => {
+  const t = loadV7([privateRow('JOB-A', 'cid-a'), privateRow('JOB-B', 'cid-b')]);
+  let held = 0; const link = t.ctx.manualSaleLinkJob_, seen = [];
+  t.ctx.LockService = { getScriptLock: () => ({ tryLock: () => { held++; return true; }, releaseLock: () => { held--; } }) };
+  t.ctx.manualSaleLinkJob_ = (...a) => { seen.push(held); return link(...a); };
+  t.ctx.syncMissingManualJobSales();
+  assert.ok(!t.sent[0].includes('もう1件')); assert.ok(t.sent[1].includes('もう1件あります'));
+  assert.ok(seen.length === 2 && seen.every((h) => h > 0), JSON.stringify(seen));
+  assert.equal(held, 0, 'ロックは必ず放す');
+});
+test('1台目の書き戻しが失敗していても、次の毎時シンクで2台とも計上に戻る', () => {
+  const t = loadV7([privateRow('JOB-A', 'cid-a')]);
+  t.ctx.syncMissingManualJobSales();
+  const rows = t.ctx.getSheet('作業記録').rows; rows[1][JOB_HEADERS.indexOf('売上予約ID')] = '';
+  rows.splice(1, 0, privateRow('JOB-B', 'cid-b'));
+  t.ctx.syncMissingManualJobSales(); t.ctx.syncMissingManualJobSales();
+  assert.equal(t.appended.length, 2);
+  assert.notEqual(rows[1][JOB_HEADERS.indexOf('売上予約ID')], rows[2][JOB_HEADERS.indexOf('売上予約ID')]);
+});

@@ -30,8 +30,8 @@
  *     - job_end                     : 作業終了通知
  *     - job_photo                   : 写真を1枚ずつ先に受け取る（開始・終了は file_id で届く・JobPhotoPre.gs）
  *     - job_start_notice            : 写真が送り切れていない時の、文字だけの作業開始の知らせ（JobPhotoPre.gs）
-     - job_pause                   : 作業の中断・再開を理由つきで管理グループへ（JobPause.gs）
-     - job_cancel                  : 作業の取り消し（アプリのテスト・押し間違い。予約なしの作業だけ・JobCancel.gs）
+ *     - job_pause                   : 作業の中断・再開を理由つきで管理グループへ（JobPause.gs）
+ *     - job_cancel                  : 作業の取り消し（アプリのテスト・押し間違い。予約なしの作業だけ・JobCancel.gs）
  *     - job                         : 最終データ送信（写真付き）
  *     - chat_history                : 顧客チャット履歴取得
  *     - chat_send                   : ミニアプリからメッセージ送信
@@ -40,7 +40,7 @@
  *     - manual_campaign_sale        : 手動特価の売上記録
  *     - tg_relay / tg_drain / tg_ping : Supabase の受付から（TgRelay.gs・合言葉 TG_RELAY_KEY）
  *   ★スタッフ専用（StaffGate.gs）: booking_today / field_partner_shops / field_plates / manual_campaign_list /
- *     job_start / job_end / job_cancel / job / chat_history / chat_send / manual_campaign_create / _settle / _sale。
+ *     job_start / job_start_notice / job_photo / job_pause / job_end / job_cancel / job / chat_history / chat_send / manual_campaign_create / _settle / _sale。
  *     未設定・enforce は止める（2026-12-18〜）。TG_AUTH_MODE=audit の時だけ記録だけにする。判定の記録は GAS エディタで
  *     showStaffGateAudit() を実行して見る（公開しない）
  */

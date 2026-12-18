@@ -22,7 +22,7 @@
  *
  * [Mode] ScriptProperty TG_AUTH_MODE (the Phase 2 switch named in TelegramAuth.gs)
  *   - 'enforce' (default / missing, since 2026-12-18): staff-only actions without a staff identity get AUTH_REQUIRED.
- *       retryable:false, except when the staff list itself could not be read (the app keeps the record and retries).
+ *       retryable:false, except when staff/admin could not be checked or the signature is only too old (the app keeps the record and retries).
  *       Why now: the record of 12/12-12/18 shows every staff call passing (ok_link_staff), and only anonymous calls denied.
  *   - 'audit': never blocks (except STAFF_GATE_ALWAYS_ENFORCE_). Records what would have been blocked.
  *   - If the property cannot be read, the last known mode is used; with nothing known it fails closed (enforce).
@@ -83,10 +83,10 @@ function staffGateInList_(list, action) {
   return String(list).split(',').map(function (s) { return s.trim(); }).indexOf(String(action)) >= 0;
 }
 
-/** reason = staffGate_ の理由。名簿が読めなかっただけ（一時的な不調）の時は、端末に送り直してもらう＝作業の記録を失わない */
+/** reason = staffGate_ の理由。名簿や管理グループを確かめられなかっただけ（一時的な不調）・開き直せば直る期限切れの時は、端末に送り直してもらう＝作業の記録を失わない */
 function staffGateDenied_(clientId, reason) {
   var res = {
-    status: 'error', ok: false, error: 'AUTH_REQUIRED', retryable: reason === 'staff_list_unavailable' || reason === 'error',
+    status: 'error', ok: false, error: 'AUTH_REQUIRED', retryable: ['staff_list_unavailable', 'admin_unknown', 'tg_expired', 'error'].indexOf(reason) >= 0,
     message: 'Staff only. Please open the app again from Telegram or your staff link.'
   };
   if (clientId) res.client_id = String(clientId);   // field/outbox.js moves the record to "review" instead of retrying
@@ -128,8 +128,9 @@ function staffGateCheck_(initData, linkChatId, linkKey) {
       tgUser = String(v.userId || '');
       var ids = staffGateStaffIds_();
       if (staffGateHas_(ids, tgUser)) return { allowed: true, via: 'tg_staff', reason: '', userId: tgUser };
-      if (staffGateIsAdminMember_(tgUser)) return { allowed: true, via: 'tg_admin', reason: '', userId: tgUser };
-      tgReason = ids ? 'tg_not_staff' : 'staff_list_unavailable';
+      var adm = staffGateIsAdminMember_(tgUser);
+      if (adm) return { allowed: true, via: 'tg_admin', reason: '', userId: tgUser };
+      tgReason = !ids ? 'staff_list_unavailable' : (adm === null ? 'admin_unknown' : 'tg_not_staff');
     }
   }
 
@@ -211,16 +212,18 @@ function staffGateReadStaffSheet_() {
 }
 
 /** Admin group membership. Members are cached 30 min, non-members 2 min, unknown 30 s (treated as no). */
+/** true / false / null（Telegram に確かめられなかった） */
 function staffGateIsAdminMember_(userId) {
   if (!userId) return false;
   var cache = CacheService.getScriptCache();
   var key = 'staff_gate_admin_' + userId;
   var hit = cache.get(key);
   if (hit === '1') return true;
-  if (hit === '0' || hit === 'n') return false;
+  if (hit === '0') return false;
+  if (hit === 'n') return null;
   var r = (typeof isAdminGroupMember_ === 'function') ? isAdminGroupMember_(userId) : null;
   cache.put(key, r === true ? '1' : (r === false ? '0' : 'n'), r === true ? 1800 : (r === false ? 120 : 30));
-  return r === true;
+  return r === true ? true : (r === false ? false : null);
 }
 
 function recordStaffGate_(action, res, channel) {

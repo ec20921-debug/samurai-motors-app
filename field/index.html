@@ -890,6 +890,7 @@ function jobBlank(c) { return !c.startQueued && !c.startAt && !Object.keys(c.pho
 function openJob(c) { S.cur = c; S.view = 'job'; render(); window.scrollTo(0, 0); }
 /** 作業の画面から TOP へ。作業はそのまま残る（何も入れていなければ消す） */
 function leaveJob() {
+  S.pzAsk = '';   // 中断の理由を聞いたままの質問は閉じる
   var c = S.cur; S.cur = null;
   if (c && (c.step === 'done' || jobBlank(c))) forgetJob(c);
   S.view = 'home'; render();
