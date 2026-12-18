@@ -928,14 +928,14 @@ function saveJobList() {
 }
 /** 端末に保存できなかった（この間は自動更新で開き直さない＝画面にある作業を失わない・appIdle） */
 function saveFailed() { S.saveBad = true; }
-function saveDraft(c) {
+function saveDraft(c, now) {   // now = 待たずに保存（中断・再開は知らせと食い違わないように・2026-12-18）
   c = c || S.cur;
   if (!c || S.jobs.indexOf(c) < 0) return;   // 終えた・取り消した作業を書き戻さない
   clearTimeout(draftTimers[c.jobCid]);
   draftTimers[c.jobCid] = setTimeout(function () {
     delete draftTimers[c.jobCid];
     if (S.jobs.indexOf(c) >= 0) Outbox.kvSet(jobKey(c), c).then(function () { if (S.saveBad) { S.saveBad = false; saveJobList(); } }, saveFailed);
-  }, 250);
+  }, now ? 0 : 250);
 }
 function addJob(c) {
   S.jobs.push(c);
@@ -1073,12 +1073,12 @@ function bindPause(redraw) {
   var by = function (b, a) { var id = b.getAttribute(a); return S.jobs.filter(function (c) { return c.jobCid === id; })[0]; };
   document.querySelectorAll('[data-jobpz]').forEach(function (b) { b.onclick = function () {
     var c = by(b, 'data-jobpz'); if (!c) return;
-    if (c.paused) { resumeJob(c); S.pzAsk = ''; saveDraft(c); } else S.pzAsk = c.jobCid;
+    if (c.paused) { resumeJob(c); S.pzAsk = ''; saveDraft(c, true); } else S.pzAsk = c.jobCid;
     redraw();
   }; });
   document.querySelectorAll('[data-pzwhy]').forEach(function (b) { b.onclick = function () {
     var c = by(b, 'data-cid'); S.pzAsk = '';
-    if (c && c.step === 'work') { pauseJob(c, b.getAttribute('data-pzwhy')); saveDraft(c); }
+    if (c && c.step === 'work') { pauseJob(c, b.getAttribute('data-pzwhy')); saveDraft(c, true); }
     redraw();
   }; });
   document.querySelectorAll('[data-pzno]').forEach(function (b) { b.onclick = function () { S.pzAsk = ''; redraw(); }; });
