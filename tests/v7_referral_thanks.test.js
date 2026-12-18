@@ -28,14 +28,16 @@ function setup(rows, opt) {
   opt = opt || {};
   const grid = [HEAD.slice()].concat(rows.map((r) => r.slice()));
   const sent = [], warns = [];
+  let maxCols = opt.maxCols || 100;
   const sheet = {
     getLastRow: () => grid.length,
     getLastColumn: () => grid[0].length,
-    getMaxColumns: () => 100,
+    getMaxColumns: () => maxCols,
+    insertColumnAfter: () => { maxCols++; },
     getRange: (r, c, n, w) => ({
       getValues: () => Array.from({ length: n || 1 }, (_, i) => Array.from({ length: w || 1 }, (_, j) => { const v = grid[r - 1 + i][c - 1 + j]; return v === undefined ? '' : v; })),
       getValue: () => { const v = grid[r - 1][c - 1]; return v === undefined ? '' : v; },
-      setValue: (v) => { grid[r - 1][c - 1] = v; }
+      setValue: (v) => { if (c > maxCols) throw new Error('outside the dimensions of the sheet'); grid[r - 1][c - 1] = v; }
     })
   };
   const RealDate = Date;
@@ -46,6 +48,7 @@ function setup(rows, opt) {
   const ctx = {
     console, Date: FakeDate, Logger: { log: () => {} }, BOT_TYPE: { BOOKING: 'booking' }, SHEET_NAMES: { BOOKINGS: '予約' },
     SpreadsheetApp: { flush: () => {} },
+    LockService: { getScriptLock: () => ({ tryLock: () => !opt.locked, releaseLock: () => {} }) },
     Utilities: { formatDate: (d) => new RealDate(d.getTime() + 7 * 3600e3).toISOString().slice(0, 10) }
   };
   vm.createContext(ctx);
@@ -105,7 +108,7 @@ test('日本語のグループは日本語だけ', () => {
 test('送らない: 紹介なし・未清算・作業中・開始日より前・古い・車屋・飲食店・グループなし・0$・率0', () => {
   const s = setup([
     bk({ '紹介元shop_id': '' }), bk({ '決済状態': 'QR送信済み' }), bk({ '進行状態': '予約確定' }),
-    bk({ '予約日': '2026/12/19' }), bk({ '予約日': '2026/10/01' }), bk({ '紹介元shop_id': 'CAR-1' }),
+    bk({ '予約日': '2026/12/18' }), bk({ '予約日': '2026/10/01' }), bk({ '紹介元shop_id': 'CAR-1' }),
     bk({ '紹介元shop_id': 'REST-1' }), bk({ '紹介元shop_id': 'IND-NOGROUP' }),
     bk({ '料金(USD)': 0, '請求額(USD)': 0 }), bk({ '紹介料率(%)': 0 })
   ]);
@@ -131,11 +134,11 @@ test('Telegram が断った時は印を消して次の毎時にやり直す', ()
   assert.equal(s.run(), 1);
 });
 
-test('届いたか分からない時（通信の失敗・例外）は「送信中」のまま・二重に送らない', () => {
+test('届いたか分からない時（通信の失敗・例外）は「要確認」・二重に送らない', () => {
   ['netFail', 'throws'].forEach((k) => {
     const s = setup([bk()], { [k]: true });
     assert.equal(s.run(), 0);
-    assert.equal(s.mark(1), '送信中');
+    assert.match(s.mark(1), /^要確認/);
     assert.match(s.warns[0], /届いたか分かりません/);
     s.opt[k] = false;
     assert.equal(s.run(), 0);
@@ -160,4 +163,36 @@ test('紹介料の計算は月初の記帳（v7-operations）と同じ', () => {
     s.run();
     assert.match(s.sent[0].text, new RegExp(': ' + want.toFixed(2).replace('.', '\\.') + '\\$'));
   });
+});
+
+test('途中で強制終了した行（古い「送信中」）は管理グループに1回知らせ、送り直さない。送り始めたばかりの行は触らない', () => {
+  const s = setup([bk({ '予約ID': 'OLD' }), bk({ '予約ID': 'NOW' })]);
+  const t = Date.parse('2026-12-22T03:00:00Z');
+  s.grid[0].push(COL); s.grid[1].push('送信中 ' + (t - 3600e3)); s.grid[2].push('送信中 ' + (t - 60e3));
+  assert.equal(s.run(), 0);
+  assert.match(s.mark(1), /^要確認/);
+  assert.match(s.mark(2), /^送信中/);
+  assert.equal(s.warns.length, 1);
+  s.run();
+  assert.equal(s.warns.length, 1);
+  assert.equal(s.sent.length, 0);
+});
+
+test('ロックが取れない時は送らず、次にやり直す', () => {
+  const s = setup([bk()], { locked: true });
+  assert.equal(s.run(), 0);
+  s.opt.locked = false;
+  assert.equal(s.run(), 1);
+});
+
+test('シートの列がいっぱいでも、列を足して送る', () => {
+  const s = setup([bk()], { maxCols: HEAD.length });
+  assert.equal(s.run(), 1);
+  assert.equal(s.grid[0][HEAD.length], COL);
+});
+
+test('率は小数2桁に丸める（月初の記帳と同じ）', () => {
+  const s = setup([bk({ '請求額(USD)': 1000, '紹介料率(%)': 12.345 })]);
+  s.run();
+  assert.match(s.sent[0].text, /: 123\.50\$|: 123\.40\$/);
 });

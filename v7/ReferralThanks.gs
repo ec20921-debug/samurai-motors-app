@@ -16,13 +16,17 @@
  *   - お客様の名前・ナンバー・場所・払った金額は載せない（車種とメニューだけ・予約の通知と同じ方針）
  *   - 紹介者ご本人の利用は「紹介元shop_id」が空なので対象外。飲食店は対象外（今回の指示は個人の紹介者）
  *   - 店マスターが読めず個人提携か分からない時は送らない（次の毎時でやり直す）
- *   - 二重送信を防ぐため、送る前に「送信中」と書き、失敗したら空に戻す。途中で止まった行は「送信中」のまま残り、再送しない
+ *   - 二重送信を防ぐため、送る前にロックの中で「送信中 <時刻>」と書く。Telegram が断ったら空に戻して次の毎時にやり直す。
+ *     届いたか分からない時（通信の失敗・実行の強制終了）は「要確認」にして管理グループに1回知らせ、自動では送り直さない
  *
  * クメール語は Panha 校閲（2026-12-18・provisional・Run Kosal 確認待ち）。文言を直すときは Panha を通す
  */
 
 var REFERRAL_THANKS_COL = '紹介お礼送信日時';
-var REFERRAL_THANKS_SINCE = '2026-12-20';   // この予約日から（それより前の分をさかのぼって送らない。12/19 の分は手で送る）
+var REFERRAL_THANKS_SINCE = '2026-12-19';   // この予約日から（それより前の分をさかのぼって送らない）
+var REFERRAL_THANKS_SENDING = '送信中 ';     // 後ろに送り始めた時刻（ミリ秒）
+var REFERRAL_THANKS_CHECK = '要確認（届いたか不明）';
+var REFERRAL_THANKS_STUCK_MS = 30 * 60 * 1000;   // これより長い「送信中」は途中で止まったとみなす（GAS の実行は最長6分）
 var REFERRAL_THANKS_MAX_DAYS = 45;          // これより古い作業は送らない（あとから直した古い行で急に届かないように）
 
 var REFERRAL_THANKS_TEXT = {
@@ -43,6 +47,7 @@ function referralThanksCommission_(row, masterRate) {
   if (typeof copied === 'number' && rate > 0 && rate < 1) rate = rate * 100;   // 表示形式が % のセル
   if (!isFinite(rate) || rate < 0 || rate > 100) rate = Number(masterRate);
   if (!isFinite(rate)) return 0;
+  rate = Math.round(rate * 100) / 100;   // parsePercentCell_ と同じ丸め
   return Math.round(Math.round(paid * 100) * rate / 100) / 100;
 }
 
@@ -84,7 +89,13 @@ function sendPendingReferralThanks() {
   sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn()).getValues().forEach(function(r, i) {
     var row = {};
     Object.keys(h).forEach(function(k) { row[k] = r[h[k] - 1]; });
-    if (!String(row['紹介元shop_id'] || '').trim() || row[REFERRAL_THANKS_COL]) return;
+    if (!String(row['紹介元shop_id'] || '').trim()) return;
+    var mark = String(row[REFERRAL_THANKS_COL] || '');
+    if (mark.indexOf(REFERRAL_THANKS_SENDING) === 0 &&
+        Date.now() - Number(mark.substring(REFERRAL_THANKS_SENDING.length)) > REFERRAL_THANKS_STUCK_MS) {
+      referralThanksUncertain_(sheet.getRange(i + 2, h[REFERRAL_THANKS_COL]), row['予約ID']);
+    }
+    if (mark) return;
     if (String(row['進行状態']) !== '作業完了' || String(row['決済状態']) !== '清算済み') return;
     var day = referralThanksDay_(row['予約日'], tz);
     if (!day || day < from) return;
@@ -112,6 +123,29 @@ function sendPendingReferralThanks() {
   return sent;
 }
 
+/** 届いたか分からない行: 印を「要確認」にして管理グループに知らせる（自動では送り直さない） */
+function referralThanksUncertain_(mark, bookingId) {
+  mark.setValue(REFERRAL_THANKS_CHECK);
+  warnOncePer_('warn_referral_thanks_' + bookingId, 6 * 60 * 60,
+    '⚠️ 紹介のお礼が届いたか分かりません（' + bookingId + '）\n' +
+    '→ 紹介者のグループを見て、届いていなければ予約タブ「' + REFERRAL_THANKS_COL + '」を空にしてください（次の毎時に送り直します）');
+}
+
+/** この行を送る権利を取る（同時に動いた実行が同じ行を2回送らないよう、確認と印をロックの中で行う） */
+function claimReferralThanks_(sheet, h, rowIndex, bookingId, mark) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10 * 1000)) return false;   // 次の毎時にやり直す
+  try {
+    if (String(sheet.getRange(rowIndex, h['予約ID']).getValue()) !== String(bookingId)) return false;   // 読んだあとに行が動いた
+    if (mark.getValue()) return false;
+    mark.setValue(REFERRAL_THANKS_SENDING + Date.now());
+    SpreadsheetApp.flush();
+    return true;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 /** 1行分。送れた時だけ true */
 function sendReferralThanksRow_(sheet, h, rowIndex, row) {
   var shopId = String(row['紹介元shop_id']).trim();
@@ -123,12 +157,8 @@ function sendReferralThanksRow_(sheet, h, rowIndex, row) {
   var chatId = (link && String(link.obj['状態']) === '連携済') ? String(link.obj['グループchat_id'] || '') : '';
   if (!chatId) return false;   // グループがまだ。つながったら次の毎時で送る
 
-  // 読んだあとに行が動いた・別の処理が先に送った時は何もしない
-  if (String(sheet.getRange(rowIndex, h['予約ID']).getValue()) !== String(row['予約ID'])) return false;
   var mark = sheet.getRange(rowIndex, h[REFERRAL_THANKS_COL]);
-  if (mark.getValue()) return false;
-  mark.setValue('送信中');
-  SpreadsheetApp.flush();
+  if (!claimReferralThanks_(sheet, h, rowIndex, row['予約ID'], mark)) return false;
 
   var res = null;
   try {
@@ -139,16 +169,17 @@ function sendReferralThanksRow_(sheet, h, rowIndex, row) {
   }
   if (!(res && res.ok)) {
     // Telegram が断った（description あり）・トークンなし＝届いていない → 空に戻して次の毎時にやり直す。
-    // それ以外（通信の失敗。callTelegramApi は例外にせず ok:false を返す）は届いたか分からない → 「送信中」のまま残し、二重に送らない
-    var refused = !!(res && (res.description || res.error === 'NO_TOKEN'));
-    if (refused) mark.setValue('');
+    // それ以外（通信の失敗。callTelegramApi は例外にせず ok:false を返す）は届いたか分からない
+    if (!(res && (res.description || res.error === 'NO_TOKEN'))) {
+      referralThanksUncertain_(mark, row['予約ID']);
+      return false;
+    }
+    mark.setValue('');
     // warnSourceGroupFailed_ は「自動では送り直しません」と出るので使わない。知らせるのは6時間に1回
-    warnOncePer_('warn_referral_thanks_' + row['予約ID'], 6 * 60 * 60, refused
-      ? '⚠️ 紹介のお礼を送れませんでした: ' + info.name + '（' + row['予約ID'] + '）\n' +
-        (res.description ? String(res.description) + '\n' : '') +
-        '→ 予約Botがグループに入っているか確かめてください（1時間ごとに送り直します）'
-      : '⚠️ 紹介のお礼が届いたか分かりません: ' + info.name + '（' + row['予約ID'] + '）\n' +
-        '→ グループを見て、届いていなければ予約タブ「' + REFERRAL_THANKS_COL + '」を空にしてください（次の毎時に送り直します）');
+    warnOncePer_('warn_referral_thanks_' + row['予約ID'], 6 * 60 * 60,
+      '⚠️ 紹介のお礼を送れませんでした: ' + info.name + '（' + row['予約ID'] + '）\n' +
+      (res.description ? String(res.description) + '\n' : '') +
+      '→ 予約Botがグループに入っているか確かめてください（1時間ごとに送り直します）');
     return false;
   }
   mark.setValue(new Date());
