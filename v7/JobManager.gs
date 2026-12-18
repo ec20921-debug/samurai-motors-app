@@ -143,6 +143,12 @@ function apiBookingToday() {
       return (a.startTime || '') < (b.startTime || '') ? -1 : 1;
     });
 
+    // 2026-12-18: いま作業中の予約に、その作業の client_id と担当者を付ける（別のスマホで二重に始めない・JobBookingGuard.gs）
+    if (bookings.length && typeof jobActiveByBooking_ === 'function') {
+      var active = jobActiveByBooking_();
+      bookings.forEach(function(b) { if (active[b.bookingId]) b.activeJob = active[b.bookingId]; });
+    }
+
     // 2026-10-31: カレンダーに手で入れた予定（見るだけ）。読めない時は空
     var calendar = (typeof fieldCalendarNotes_ === 'function') ? fieldCalendarNotes_(todayStr, tomorrowStr, tz, calIds) : [];
 
