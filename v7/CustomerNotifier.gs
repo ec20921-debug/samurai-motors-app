@@ -185,6 +185,12 @@ function send24HoursFeedback() {
   } catch (e) {
     Logger.log('⚠️ ensureShopRefDatesMigrated_ (相乗り) 失敗: ' + e);
   }
+  // ── 個人提携の紹介者のグループへ、紹介のお礼と紹介料（2026-12-18・相乗り実行）── 売上の安全網シンクのあとに置く
+  try {
+    if (typeof sendPendingReferralThanks === 'function') sendPendingReferralThanks();
+  } catch (e) {
+    Logger.log('⚠️ sendPendingReferralThanks (相乗り) 失敗: ' + e);
+  }
 }
 
 function send24HoursFeedbackCore_() {
