@@ -6,7 +6,7 @@
  *   日本側は現場から連絡が来るまで気づけなかった。
  *
  * 作り:
- *   - 1分ごとの pollTelegramUpdates から呼ぶ（新しいトリガーは作らない）
+ *   - 見回り pollTelegramUpdates から呼ぶ（新しいトリガーは作らない。見回りは毎分か5分ごと＝PollCadence.gs・2026-12-19）
  *   - 作業記録の下の方で「作業中」のままの作業について、先に届いた作業後の写真（JobPhotoPre.gs の pre_<作業の client_id>_after_…）を探す
  *   - 最初の1枚が届いてから JOB_END_WATCH_MIN_ 分たっても「作業中」なら、管理グループ（一般）へ1回だけ知らせる
  *   - お客様・お店のグループには何も出さない。シートは読むだけで書かない
@@ -15,6 +15,13 @@
  * 見つけられないもの（作りの限界）:
  *   - 作業後の写真が1枚も届いていない作業（圏外のまま・写真を本文に入れて送る古い形）は知らせない
  *   - 知らせ済みの印は CacheService（最長6時間）。印が早く消えた時は、写真が届いてから5時間以内ならもう一度知らせることがある
+ *
+ * 用が無い時はシートを開かない（2026-12-19・自動実行の時間を減らす）:
+ *   - 作業記録を読んで見張る作業が1つも無かった時、「いまは無い」の印（CacheService・最長1時間）を付ける。印がある間は作業記録を開かない
+ *   - 作業開始の行を足す所（JobIdempotency.gs jobAppendStartRow_・JobManager.gs apiJobStart）が印を消し、開始の時刻を残す
+ *     → 次の見回りからまた開く。印を付ける直前に開始が届いていた時も、開始の時刻の方が新しいので開く
+ *   - 印が消えた・読めない時は開く（安全側）。印は1時間で切れるので、1時間に1回は必ず開く
+ *   - 引き換え: シートを手で「作業中」に直した行・開始の印を残せなかった作業は、気づくのが最長1時間遅れる
  */
 
 var JOB_END_WATCH_MIN_ = 5;         // 作業後の写真が届いてから、これ以上たったら知らせる（分）
@@ -24,12 +31,18 @@ var JOB_END_WATCH_TTL_ = 21600;     // 同じ作業を知らせ直さない時�
 var JOB_END_WATCH_MAX_MIN_ = 300;   // 写真が届いてからこれより長くたった作業は知らせない（分。上の印が切れる前に対象から外す）
 var JOB_END_WATCH_EMPTY_SEC_ = 120; // 「作業後の写真はまだ無い」をおぼえておく時間（秒）
 var JOB_END_WATCH_RETRY_SEC_ = 600; // 管理グループへ送れなかった時、次に送り直すまで待つ時間（秒）
+var JOB_END_WATCH_IDLE_SEC_ = 3600; // 「見張る作業はいま無い」の印をおぼえておく時間（秒）。切れたら必ず作業記録を開く
+var JOB_END_WATCH_IDLE_KEY_ = 'jobendwatch_idle';    // 値 = 作業記録を読み始めた時刻（ミリ秒）
+var JOB_END_WATCH_START_KEY_ = 'jobendwatch_start';  // 値 = いちばん新しい作業開始の時刻（ミリ秒）
 
 /** 見張りの入口。知らせた件数を返す */
 function jobEndWatch_(now) {
   now = now || new Date();
+  // 2026-12-19: 見張る作業が無いと分かっている間は、作業記録を開かない（印が無い・読めない時は開く）
+  if (jobEndWatchIdle_()) return 0;
+  var readAt = Date.now();
   var cands = jobEndWatchRows_(now);
-  if (!cands.length) return 0;
+  if (!cands.length) { jobEndWatchSetIdle_(readAt); return 0; }
   var cache = CacheService.getScriptCache();
   var sentCount = 0;
   cands.forEach(function(r) {
@@ -65,6 +78,44 @@ function jobEndWatch_(now) {
     sentCount++;
   });
   return sentCount;
+}
+
+/**
+ * 「見張る作業はいま無い」と分かっているか（2026-12-19）。true の時だけ作業記録を開かない。
+ * 印が無い・読めない・印より新しい作業開始がある時は false（開く）
+ */
+function jobEndWatchIdle_() {
+  try {
+    var cache = CacheService.getScriptCache();
+    var got = cache.getAll([JOB_END_WATCH_IDLE_KEY_, JOB_END_WATCH_START_KEY_]) || {};
+    var idleAt = Number(got[JOB_END_WATCH_IDLE_KEY_] || 0);
+    if (!(idleAt > 0)) return false;
+    var startAt = Number(got[JOB_END_WATCH_START_KEY_] || 0);
+    // 作業記録を読んでいる間に届いた開始（印を消した後で、こちらが印を付け直した時）を見落とさない
+    if (startAt > 0 && startAt >= idleAt) return false;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/** 見張る作業が無かった時の印。readAt = 作業記録を読み始めた時刻（ミリ秒）。付けられなくても害は無い（次も開くだけ） */
+function jobEndWatchSetIdle_(readAt) {
+  try { CacheService.getScriptCache().put(JOB_END_WATCH_IDLE_KEY_, String(readAt), JOB_END_WATCH_IDLE_SEC_); } catch (e) {}
+}
+
+/**
+ * 作業開始の行を足した所から呼ぶ（2026-12-19）。「いまは無い」の印を消して、次の見回りから作業記録を開かせる。
+ * 失敗しても作業開始は止めない（その時は最長1時間後の見回りで気づく）
+ */
+function jobEndWatchNoteStart_() {
+  try {
+    var cache = CacheService.getScriptCache();
+    cache.put(JOB_END_WATCH_START_KEY_, String(Date.now()), JOB_END_WATCH_TTL_);
+    cache.remove(JOB_END_WATCH_IDLE_KEY_);
+  } catch (e) {
+    Logger.log('⚠️ jobEndWatchNoteStart_: 印を残せず（最長1時間後の見回りで気づく） ' + e);
+  }
 }
 
 /** 作業記録の下の方から、見張る作業（作業中・現場アプリの作業・開始が新しい）を拾う */

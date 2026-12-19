@@ -161,6 +161,8 @@ function jobAppendStartRow_(body, jcid) {
     'スタッフチャットID': jobStaffChatId_(body),
     'v2記録(JSON)':       jobV2Json_('', { start: body.v2 || null })
   });
+  // 2026-12-19: 終了の見張り（JobEndWatch.gs）に「作業中ができた」と知らせる（用が無い間は作業記録を開かないため）
+  if (typeof jobEndWatchNoteStart_ === 'function') jobEndWatchNoteStart_();
   return jobId;
 }
 

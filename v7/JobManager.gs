@@ -338,6 +338,8 @@ function apiJobStart(body, opts) {
       updateRow(SHEET_NAMES.JOBS, opts.rowIndex, v2StartUpdates);
     } else {
       appendRow(SHEET_NAMES.JOBS, jobRowObj);
+      // 2026-12-19: 終了の見張り（JobEndWatch.gs）の「いまは無い」の印を消す（古いアプリの行は見張りの対象外だが、安全側で知らせる）
+      if (typeof jobEndWatchNoteStart_ === 'function') jobEndWatchNoteStart_();
     }
 
     // ── 3. 予約ステータス更新（ドロップダウン値に合わせる） ──
