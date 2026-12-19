@@ -3,7 +3,7 @@
 - **期間**: 2026-05-18(日) 〜 2026-05-23(金)
 - **滞在**: プノンペン 4 泊 5 日（実働 4 日）
 - **作成日**: 2026-05-21（出張中間時点）
-- **作成者**: 鈴木大輔（Claude Code 支援）
+- **作成者**: Samurai Motors 代表（Claude Code 支援）
 - **共有範囲**: 飯国・鈴木（内部）
 - **ステータス**: 🟡 中間レポート（帰国後に最終版へ更新予定）
 
@@ -78,7 +78,7 @@
 ### 2-4. 🎨 ブランド・販促
 
 - **SAMURAI バイク（Bajaj Maxima 三輪トラック）ラッピング案件**着手（[`onsite-tasks.md`](notes/onsite-tasks.md)）
-  - 対象: ナンバー `1HR-7084`
+  - 対象: ナンバー （ナンバーは伏せる）
   - デザイン 2 案（A: Premium Photo / B: 4-Comic Story）持ち込み
   - 業者選定・発注・施工を出張中に進行予定
 - **ポスター画像生成プロンプト** 2 本作成（[`docs/marketing/poster-prompts-samurai-care.md`](../../docs/marketing/poster-prompts-samurai-care.md)）

@@ -6,7 +6,7 @@
 - (2) SAMURAI WASH 単体ポスター（基本サービス）
 
 **初版**: 2026-05-20（プノンペン出張中）
-**作成**: 鈴木大輔（Claude Code 支援）
+**作成**: Samurai Motors 代表（Claude Code 支援）
 
 ---
 

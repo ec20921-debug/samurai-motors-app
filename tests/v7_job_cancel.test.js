@@ -60,7 +60,7 @@ function loadV7(rows, opts) {
     sheetSafeText_: (v) => String(v),
     getShopNameById_: (id) => (id === 'SHOP-20260929-164743-b8040692' ? 'LUXE Auto' : ''),
     fieldResidenceById_: (id, who) => (id === 'SRC-PICASSO' ? { id, name: 'Picasso', who } : null),
-    staffByChatId_: (id) => (id === '111' ? { staffId: 'ST-001', nameJp: 'Run Kosal', nameEn: 'Run Kosal' } : null)
+    staffByChatId_: (id) => (id === '111' ? { staffId: 'ST-001', nameJp: 'Test Staff', nameEn: 'Test Staff' } : null)
   };
   vm.createContext(ctx);
   ['JobIdempotency.gs', 'JobCancel.gs'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(V7, f), 'utf8'), ctx, { filename: f }));
@@ -103,7 +103,7 @@ test('管理グループ（一般）に1回だけ知らせる: ジョブID・お
   assert.ok(m.text.includes('🆔 JOB-20261105-002'));
   assert.ok(m.text.includes('🏪 提携店: LUXE Auto'));
   assert.ok(m.text.includes('🚗 なた'));
-  assert.ok(m.text.includes('👤 取り消した人: Run Kosal'));
+  assert.ok(m.text.includes('👤 取り消した人: Test Staff'));
   assert.ok(m.text.includes('作業記録は「中断」にしました（売上・請求は出ません）'));
   assert.ok(m.text.includes('このグループと「LUXE Auto」のグループに届いた「▶️ 作業開始」は自動では消えません'));
 });

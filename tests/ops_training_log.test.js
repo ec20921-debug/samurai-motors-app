@@ -53,7 +53,7 @@ function makeCtx(opts) {
   const cacheStore = {}, logs = [], sent = [], locks = { n: 0 };
   const keysHead = ['スタッフID', '名前', 'アプリ', '状態', '入れた端末', '鍵・リンク・ログインを出した日', '出した人', '止めた日', 'メモ', '最終更新'];
   const keys = new FakeSheet([keysHead].concat(opts.keyRows || []));
-  const staff = [{ staffId: 'STAFF-006', chatId: '9155389742', nameJp: 'ナビン', nameEn: 'Navin' }, { staffId: 'STAFF-001', chatId: '8616516118', nameJp: 'ロン', nameEn: 'Ron' }];
+  const staff = [{ staffId: 'STAFF-006', chatId: '7000003', nameJp: 'ナビン', nameEn: 'Navin' }, { staffId: 'STAFF-001', chatId: '7000004', nameJp: 'ロン', nameEn: 'Ron' }];
   const drive = { html: opts.appHtml, updated: 1796000000000, reads: 0, access: 'PRIVATE' };
   const DriveApp = { Access: { PRIVATE: 'PRIVATE', ANYONE_WITH_LINK: 'ANYONE_WITH_LINK' }, getFileById: () => { drive.reads++; if (drive.html == null) throw new Error('not found'); return { getSharingAccess: () => drive.access, getLastUpdated: () => new Date(drive.updated), getSize: () => drive.html.length, getBlob: () => ({ getDataAsString: () => drive.html }) }; } };
   const ctx = {
@@ -142,7 +142,7 @@ test('リンクは NYUMON の行に「送る」の人だけ・公開先が無け
   const { ctx, sent, keys, logs } = makeCtx({ keyRows: rows, props: { TRAINING_APP_URL: 'https://example.github.io/samurai-nyumon/' } });
   assert.deepEqual(plain(ctx.trainingLinkSendMarked()), { sent: 1, skipped: 0 });
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].chatId, '9155389742');
+  assert.equal(sent[0].chatId, '7000003');
   assert.match(sent[0].text, new RegExp('samurai-nyumon/\\?s=2&k=' + keyOf('2') + '\\n'));
   assert.equal(sent[0].o.link_preview_options.is_disabled, true);
   assert.notEqual(keys.rows[1][5], '送る', '送れた行は「送る」が日付に変わる');

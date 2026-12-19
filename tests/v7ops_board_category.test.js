@@ -31,7 +31,7 @@ test('分類: 空欄は自動（City Golf＝ゴルフ場→商業施設・Picass
   assert.equal(cat('restaurant', { '店名': 'PJ Restaurant' }), '飲食店');
   assert.equal(cat('shop', { '店名': 'PLP Auto World', '業種': '中古車販売' }), '車屋');
   assert.equal(cat('shop', { '店名': 'Cafe Y', '業種': 'カフェ' }), '飲食店');
-  assert.equal(cat('individual', { '店名': 'Hiro Sato', '営業ボードの分類': '商業施設' }), '個人');
+  assert.equal(cat('individual', { '店名': 'Test Partner', '営業ボードの分類': '商業施設' }), '個人');
 });
 
 test('分類: 店マスター「営業ボードの分類」があればそれを使う（読めない値は自動）', () => {
@@ -54,7 +54,7 @@ test('タブへの振り分け: 1店は1つのタブだけ・各タブは店名�
     mk('S2', 'City Golf', 'shop', { '業種': 'ゴルフ場' }),
     mk('S3', 'Picasso', 'source'),
     mk('S4', 'PJ Restaurant', 'restaurant'),
-    mk('S5', 'Hiro Sato', 'individual')
+    mk('S5', 'Test Partner', 'individual')
   ].map((o) => { o.cat = run('scoutLinksCategory_(' + JSON.stringify(o.kind) + ', ' + JSON.stringify(o.shop) + ')');
     o.pay = run('SCOUT_LINKS_PAY_LABEL[' + JSON.stringify(o.kind) + ']'); return o; });
   run('scoutLinksWriteKindTabs_({}, ' + JSON.stringify(items) + ')');

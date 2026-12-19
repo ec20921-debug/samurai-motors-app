@@ -63,7 +63,7 @@ function verifyFieldWebhook() {
  * 期待動作: そのトピックに「診断テストメッセージ」が投稿される
  */
 function diagnoseForward() {
-  const TEST_CHAT_ID = '8066523739';  // 実機の顧客chat_id
+  const TEST_CHAT_ID = '';  // 実行する時だけ実機の chat_id を入れる（公開リポなので、入れたまま commit しない）
 
   Logger.log('━━━━━━━━━━━━━━━━━━━━');
   Logger.log('🔬 診断: forwardCustomerMessage シミュレーション');

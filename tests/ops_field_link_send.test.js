@@ -28,7 +28,7 @@ function makeCtx(rows, opts) {
     getRange: (r, c) => ({ setValue: (v) => { grid[r - 1][c - 1] = v; } })
   };
   const staff = [
-    { staffId: 'STAFF-008', chatId: '8989198556', nameJp: 'ティムン', nameEn: 'Chey Kungsamrach', role: 'field' },
+    { staffId: 'STAFF-008', chatId: '7000002', nameJp: 'テスト', nameEn: 'Test Staff', role: 'field' },
     { staffId: 'STAFF-005', chatId: 'JP-TEAM', nameJp: '日本メンバー', nameEn: 'Japan Team', role: 'admin' }
   ];
   const ctx = {
@@ -59,15 +59,15 @@ const plain = (o) => JSON.parse(JSON.stringify(o));
 
 test('「送る」と書いた FIELD の行の本人にだけ送り、行を書き換える', () => {
   const { ctx, grid, sentMsgs, logs } = makeCtx([
-    ['STAFF-008', 'ティムン', 'Telegram', 'ログイン済み', '', '送る', '', '', '', ''],
-    ['STAFF-008', 'ティムン', 'FIELD（現場アプリ）', '未', '', '送る', '', '', '', '2026-11-18'],
+    ['STAFF-008', 'テスト', 'Telegram', 'ログイン済み', '', '送る', '', '', '', ''],
+    ['STAFF-008', 'テスト', 'FIELD（現場アプリ）', '未', '', '送る', '', '', '', '2026-11-18'],
     ['STAFF-006', 'ナビン', 'FIELD（現場アプリ）', '未', '', '', '', '', '', '']
   ]);
   assert.deepEqual(plain(ctx.fieldLinkSendMarked()), { sent: 1, skipped: 0 });
   assert.equal(sentMsgs.length, 1);
   assert.equal(sentMsgs[0].bot, 'internal');
-  assert.equal(sentMsgs[0].chatId, '8989198556');
-  assert.match(sentMsgs[0].text, /field\/\?u=8989198556&k=[0-9a-f]{24}\n/);
+  assert.equal(sentMsgs[0].chatId, '7000002');
+  assert.match(sentMsgs[0].text, /field\/\?u=7000002&k=[0-9a-f]{24}\n/);
   assert.equal(sentMsgs[0].options.link_preview_options.is_disabled, true);
   assert.equal(grid[2][5], '2026-11-19');
   assert.equal(grid[2][6], '勤務Bot（本人の Telegram へ）');
@@ -90,7 +90,7 @@ test('名簿にいない・Chat ID が数字でない人には送らず、印を
 });
 
 test('送信に失敗したら印を残す', () => {
-  const { ctx, grid } = makeCtx([['STAFF-008', 'ティムン', 'FIELD（現場アプリ）', '未', '', '送る', '', '', '', '']], { sendFail: true });
+  const { ctx, grid } = makeCtx([['STAFF-008', 'テスト', 'FIELD（現場アプリ）', '未', '', '送る', '', '', '', '']], { sendFail: true });
   assert.deepEqual(plain(ctx.fieldLinkSendMarked()), { sent: 0, skipped: 1 });
   assert.equal(grid[1][5], '送る');
   assert.equal(grid[1][6], '');
@@ -98,8 +98,8 @@ test('送信に失敗したら印を残す', () => {
 
 test('同じ人の FIELD の行が2つあっても送るのは1通・名簿の控えは読み直す', () => {
   const { ctx, sentMsgs, cleared } = makeCtx([
-    ['STAFF-008', 'ティムン', 'FIELD（現場アプリ）', '未', '', '送る', '', '', '', ''],
-    ['STAFF-008', 'ティムン', 'FIELD（現場アプリ）', '未', '', '送る', '', '', '', '']
+    ['STAFF-008', 'テスト', 'FIELD（現場アプリ）', '未', '', '送る', '', '', '', ''],
+    ['STAFF-008', 'テスト', 'FIELD（現場アプリ）', '未', '', '送る', '', '', '', '']
   ]);
   assert.equal(ctx.fieldLinkSendMarked().sent, 1);
   assert.equal(sentMsgs.length, 1);
@@ -108,18 +108,18 @@ test('同じ人の FIELD の行が2つあっても送るのは1通・名簿の�
 
 test('appLinkSendMarked：STAFF・NIHONGO の行に「送る」と書いた人にだけ、入口のアドレスを送る（鍵は付かない）', () => {
   const { ctx, grid, sentMsgs, logs } = makeCtx([
-    ['STAFF-008', 'ティムン', 'FIELD（現場アプリ）', '未', '', '送る', '', '', '', ''],
-    ['STAFF-008', 'ティムン', 'STAFF（スタッフ名鑑）', '未', '', '送る', '', '', '', ''],
-    ['STAFF-008', 'ティムン', 'NIHONGO（日本語アプリ）', '要確認', '', '送る', '', '', '', ''],
-    ['STAFF-008', 'ティムン', 'NYUMON（教育アプリ）', '未', '', '送る', '', '', '', ''],
+    ['STAFF-008', 'テスト', 'FIELD（現場アプリ）', '未', '', '送る', '', '', '', ''],
+    ['STAFF-008', 'テスト', 'STAFF（スタッフ名鑑）', '未', '', '送る', '', '', '', ''],
+    ['STAFF-008', 'テスト', 'NIHONGO（日本語アプリ）', '要確認', '', '送る', '', '', '', ''],
+    ['STAFF-008', 'テスト', 'NYUMON（教育アプリ）', '未', '', '送る', '', '', '', ''],
     ['STAFF-006', 'ナビン', 'NIHONGO（日本語アプリ）', '要確認', '', '', '', '', '', ''],
     ['STAFF-999', 'いない人', 'NIHONGO（日本語アプリ）', '未', '', '送る', '', '', '', '']
   ]);
   assert.deepEqual(plain(ctx.appLinkSendMarked()), { sent: 2, skipped: 1 });
   assert.equal(sentMsgs.length, 2);
-  assert.ok(sentMsgs.every((m) => m.chatId === '8989198556' && m.bot === 'internal' && m.options.link_preview_options.is_disabled === true));
-  assert.match(sentMsgs[0].text, /^📲 STAFF — Chey Kungsamrach\nhttps:\/\/ec20921-debug\.github\.io\/samurai-staff-web\/\n/);
-  assert.match(sentMsgs[1].text, /^📲 NIHONGO — Chey Kungsamrach\nhttps:\/\/ec20921-debug\.github\.io\/samurai-nihongo\/\n/);
+  assert.ok(sentMsgs.every((m) => m.chatId === '7000002' && m.bot === 'internal' && m.options.link_preview_options.is_disabled === true));
+  assert.match(sentMsgs[0].text, /^📲 STAFF — Test Staff\nhttps:\/\/ec20921-debug\.github\.io\/samurai-staff-web\/\n/);
+  assert.match(sentMsgs[1].text, /^📲 NIHONGO — Test Staff\nhttps:\/\/ec20921-debug\.github\.io\/samurai-nihongo\/\n/);
   assert.ok(sentMsgs.every((m) => !/[?&]k=/.test(m.text)));
   assert.equal(grid[2][5], '2026-11-19'); assert.equal(grid[2][6], '勤務Bot（本人の Telegram へ）');
   assert.equal(grid[3][5], '2026-11-19');

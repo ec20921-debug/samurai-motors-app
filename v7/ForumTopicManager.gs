@@ -148,7 +148,7 @@ function touchCustomerLastContact(chatId) {
 
 /**
  * トピック名を生成
- * 例: "Sophea (7500384947)" / "@sophea_k (7500384947)"
+ * 例: "Sophea (7000001)" / "@sophea_k (7000001)"
  */
 function buildTopicName(customer) {
   const name = buildDisplayName(customer);

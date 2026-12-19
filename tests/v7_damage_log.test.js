@@ -109,7 +109,7 @@ function load(jobRows, opts) {
     apiJobStart: (b, o) => {
       if (opts.startFails) return { status: 'error', message: 'admin down' };
       const urls = (o.prePhotos ? o.prePhotos.urls : []).concat((b.beforePhotos || []).map((_, i) => url('INLINE' + String(i).padStart(8, '0'))));
-      Object.assign(jobRows[o.rowIndex - 2], { 'Before写真URL': urls.join('\n'), '車種': b.carModel + ' / ' + b.plate, 'スタッフID': 'ST-003', 'スタッフ名': 'Run Kosal' });
+      Object.assign(jobRows[o.rowIndex - 2], { 'Before写真URL': urls.join('\n'), '車種': b.carModel + ' / ' + b.plate, 'スタッフID': 'ST-003', 'スタッフ名': 'Test Staff' });
       return { status: 'ok' };
     }
   };
@@ -153,7 +153,7 @@ test('作業開始: 傷1か所1行。写真は枠の名前（D1・D2）で結ぶ
   assert.equal(rows[0]['写真ファイルID'], ids[PD1]);
   assert.equal(rows[1]['写真URL'], url(ids[PD2]));
   assert.equal(rows[0]['スタッフID'], 'ST-003');
-  assert.equal(rows[0]['スタッフ名'], 'Run Kosal');
+  assert.equal(rows[0]['スタッフ名'], 'Test Staff');
   assert.equal(rows[0]['車種・ナンバー'], 'Toyota Prius / 2AB-1234');
   assert.equal(rows[0]['顧客ID'], 'C-0012');
   assert.equal(rows[0]['メモ'], 'こすり傷');

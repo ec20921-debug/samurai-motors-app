@@ -29,7 +29,7 @@ function load(dir, files, extra) {
 const MASTER = [
   ['shop_id', '店名', '提携種別', '紹介料率(%)', '紹介割引率(%)', '本人chat_id'],
   ['SHOP-PJ', 'PJ Restaurant', '飲食店', 30, '', '777'],
-  ['SHOP-HIRO', 'Hiro Sato', '個人提携', 30, '', '888'],
+  ['SHOP-HIRO', 'Test Partner', '個人提携', 30, '', '888'],
   ['SHOP-CAR', 'PLP Auto World', '', '', '', '']
 ];
 
@@ -171,8 +171,8 @@ test('管理グループの新規予約の1行: 飲食店は 🍽・個人提携
   const { run } = loadV7();
   assert.equal(run('individualAdminLine_("PJ Restaurant", 30, "restaurant")'),
     '🍽 紹介: PJ Restaurant（飲食店・紹介料 30%・お支払いは当社へ・紹介料は月初に自動集計）\n');
-  assert.equal(run('individualAdminLine_("Hiro Sato", 30)'),
-    '🙋 紹介: Hiro Sato（個人提携・紹介料 30%・お支払いは当社へ・紹介料は月初に自動集計）\n');
+  assert.equal(run('individualAdminLine_("Test Partner", 30)'),
+    '🙋 紹介: Test Partner（個人提携・紹介料 30%・お支払いは当社へ・紹介料は月初に自動集計）\n');
 });
 
 test('v7-operations: 紹介料の記帳・月報の一覧に飲食店も入る（kind 付き）・車屋は入らない', () => {

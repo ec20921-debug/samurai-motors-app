@@ -38,7 +38,7 @@ function makeCtx(opts) {
             getDataRange: () => ({
               getValues: () => [
                 ['スタッフID', 'Chat ID', '氏名(JP)', 'Name(EN)', '役割', '有効'],
-                ['STAFF-001', '7500384947', 'Run Kosal', 'Run Kosal', 'staff', true],
+                ['STAFF-001', '7000001', 'Test Staff', 'Test Staff', 'staff', true],
                 ['STAFF-002', '1110111', '', 'Dara', 'staff', 'TRUE'],
                 ['STAFF-009', '4440444', '退職', 'Old', 'staff', false]
               ]
@@ -55,23 +55,23 @@ function makeCtx(opts) {
 
 test('送り主をスタッフID・氏名(JP) に引き直す（氏名(JP) が空なら Name(EN)）。StaffGate が確かめたスタッフ（_staffUserId）を優先', () => {
   const { ctx, plain } = makeCtx();
-  assert.deepEqual(plain(ctx.jobStaffColumns_({ _authUserId: '7500384947' })), { 'スタッフID': 'STAFF-001', 'スタッフ名': 'Run Kosal' });
+  assert.deepEqual(plain(ctx.jobStaffColumns_({ _authUserId: '7000001' })), { 'スタッフID': 'STAFF-001', 'スタッフ名': 'Test Staff' });
   assert.deepEqual(plain(ctx.jobStaffColumns_({ _authUserId: '1110111' })), { 'スタッフID': 'STAFF-002', 'スタッフ名': 'Dara' });
   assert.deepEqual(plain(ctx.jobStaffColumns_({ _staffUserId: '1110111', _authUserId: '' })), { 'スタッフID': 'STAFF-002', 'スタッフ名': 'Dara' });
-  assert.deepEqual(plain(ctx.jobStaffColumns_({ _staffUserId: '1110111', _authUserId: '7500384947' })), { 'スタッフID': 'STAFF-002', 'スタッフ名': 'Dara' });
+  assert.deepEqual(plain(ctx.jobStaffColumns_({ _staffUserId: '1110111', _authUserId: '7000001' })), { 'スタッフID': 'STAFF-002', 'スタッフ名': 'Dara' });
 });
 
 test('キャッシュやプロパティが例外を投げても、作業記録の保存を巻き込まない（{} を返す）', () => {
   const t = makeCtx({ cacheThrow: true });
-  assert.deepEqual(t.plain(t.ctx.jobStaffColumns_({ _authUserId: '7500384947' })), {});
-  assert.deepEqual(t.plain(t.ctx.jobStaffFill_({ '作業状態': '完了' }, null, { _authUserId: '7500384947' })), { '作業状態': '完了' });
+  assert.deepEqual(t.plain(t.ctx.jobStaffColumns_({ _authUserId: '7000001' })), {});
+  assert.deepEqual(t.plain(t.ctx.jobStaffFill_({ '作業状態': '完了' }, null, { _authUserId: '7000001' })), { '作業状態': '完了' });
 });
 
 test('読めなかった直後の2分は、他のスプレッドシートを開きに行かない（作業の保存を待たせない）', () => {
   const t = makeCtx({ sheetThrow: true });
-  t.ctx.jobStaffColumns_({ _authUserId: '7500384947' });
-  t.ctx.jobStaffColumns_({ _authUserId: '7500384947' });
-  t.ctx.jobStaffColumns_({ _authUserId: '7500384947' });
+  t.ctx.jobStaffColumns_({ _authUserId: '7000001' });
+  t.ctx.jobStaffColumns_({ _authUserId: '7000001' });
+  t.ctx.jobStaffColumns_({ _authUserId: '7000001' });
   assert.equal(t.opts.opens, 1);
 });
 
@@ -86,24 +86,24 @@ test('特定できない時は何も書かない: 送り主なし・無効の行
 
 test('既存行の更新: スタッフIDが空の行だけ埋める・入っている行は上書きしない', () => {
   const { ctx, plain } = makeCtx();
-  const body = { _authUserId: '7500384947' };
+  const body = { _authUserId: '7000001' };
   assert.deepEqual(plain(ctx.jobStaffFill_({ '作業状態': '完了' }, { 'スタッフID': '' }, body)),
-    { '作業状態': '完了', 'スタッフID': 'STAFF-001', 'スタッフ名': 'Run Kosal' });
+    { '作業状態': '完了', 'スタッフID': 'STAFF-001', 'スタッフ名': 'Test Staff' });
   assert.deepEqual(plain(ctx.jobStaffFill_({ '作業状態': '完了' }, null, body)),
-    { '作業状態': '完了', 'スタッフID': 'STAFF-001', 'スタッフ名': 'Run Kosal' });
+    { '作業状態': '完了', 'スタッフID': 'STAFF-001', 'スタッフ名': 'Test Staff' });
   assert.deepEqual(plain(ctx.jobStaffFill_({ '作業状態': '完了' }, { 'スタッフID': 'STAFF-002', 'スタッフ名': 'Dara' }, body)),
     { '作業状態': '完了' });
 });
 
 test('シートが読めない時: 一度読めていれば6時間はその一覧・最初から読めなければ空のまま', () => {
   const t = makeCtx();
-  assert.equal(t.ctx.jobStaffColumns_({ _authUserId: '7500384947' })['スタッフID'], 'STAFF-001');
+  assert.equal(t.ctx.jobStaffColumns_({ _authUserId: '7000001' })['スタッフID'], 'STAFF-001');
   t.cache.delete('staff_lookup_v1');   // 10分のキャッシュが切れた
   t.opts.sheetThrow = true;            // シートが一時的に読めない
-  assert.equal(t.ctx.jobStaffColumns_({ _authUserId: '7500384947' })['スタッフID'], 'STAFF-001');
+  assert.equal(t.ctx.jobStaffColumns_({ _authUserId: '7000001' })['スタッフID'], 'STAFF-001');
 
   const cold = makeCtx({ sheetThrow: true });
-  assert.deepEqual(cold.plain(cold.ctx.jobStaffColumns_({ _authUserId: '7500384947' })), {});
+  assert.deepEqual(cold.plain(cold.ctx.jobStaffColumns_({ _authUserId: '7000001' })), {});
   const noId = makeCtx({ noSheetId: true });
-  assert.deepEqual(noId.plain(noId.ctx.jobStaffColumns_({ _authUserId: '7500384947' })), {});
+  assert.deepEqual(noId.plain(noId.ctx.jobStaffColumns_({ _authUserId: '7000001' })), {});
 });

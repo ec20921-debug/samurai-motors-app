@@ -1,5 +1,5 @@
 /**
- * IndividualPartnerOps.gs — 個人提携の紹介料（台帳への自動記帳・月次レポートの文面）（2026-10-26・第1号 Hiro Sato さん）
+ * IndividualPartnerOps.gs — 個人提携の紹介料（台帳への自動記帳・月次レポートの文面）（2026-10-26・第1号の紹介パートナー）
  *
  * 【流れ】Daisuke 2026-10-26「月末に件数と金額をまとめてグループに配信、そのうえで ABA で支払う」
  *   1. 毎月1日 sendShopMonthlyReports（ShopProvisioningManager.gs）の最初に syncIndividualPartnerCommissions_() が、
