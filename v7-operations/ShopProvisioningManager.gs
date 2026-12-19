@@ -27,6 +27,9 @@ var SHOP_PROV_LINK_SHEET = 'Bot連携';   // v7 Database に新設
 // 2026-10-31 Daisuke「月次レポートは一旦無しにしよう。すべての提携で。まだいろいろ変わるかもしれないから」→ false。
 // false の間も毎月1日の 紹介料の記帳・パートナー精算・管理グループへの日本語まとめ は続ける（グループには何も送らない）
 var PARTNER_MONTHLY_REPORT_TO_GROUPS = false;
+// 個人の紹介者だけは、毎月1日に「紹介料のお支払いのご案内」（件数・施工・合計・10日まで・ABA の QR のお願い）を送る
+// （2026-12-19 Daisuke 指示・IndividualPartnerOps.gs buildIndividualPayoutNotice_）。false にすると止まる
+var INDIVIDUAL_PAYOUT_NOTICE_TO_GROUPS = true;
 var SHOP_PROV_LINK_HEADERS = [
   'shop_id', '店名', 'ワンタイムコード', 'グループchat_id', 'グループ名', '紐付け日時', '状態', 'QRリンク', '登録日時'
 ];
@@ -278,7 +281,7 @@ function sendShopMonthlyReports() {
 }
 
 /**
- * 個人提携のグループにだけ前月分の月次レポートを送る（2026-10-26 IndividualPartnerOps.gs）。
+ * 個人の紹介者のグループにだけ、前月分の「お支払いのご案内」を送る。もう送った相手には送らない（2026-12-19〜）（2026-10-26 IndividualPartnerOps.gs）。
  * 紹介料の記帳に失敗した月の手での送り直し用（車屋のグループには二重に送らない）。
  * 先に syncIndividualPartnerCommissionsNow() で記帳できることを確かめてから実行する
  */
@@ -389,7 +392,7 @@ function sendShopMonthlyReportsCore_(opt) {
   var mark = function(ok) { return !toGroups ? '⏸ ' : (ok ? '✅ ' : '❌ '); };   // ⏸ = 集計だけ（グループには送っていない）
   var adminLines = [toGroups
     ? '📊 提携店 月次レポート（' + ymLabel + '）送信結果' + (opt.individualOnly ? '（個人提携だけ送り直し）' : '')
-    : '📊 提携先 月次まとめ（' + ymLabel + '）— お店・紹介者のグループへのレポートは停止中（2026-10-31〜）。ここ（管理グループ）だけに届いています', ''];
+    : '📊 提携先 月次まとめ（' + ymLabel + '）— 車屋・飲食店のグループへのレポートは停止中（2026-10-31〜）', ''];
   if (skippedSrc.length) adminLines.push('⏭ 送らない（流入元の提携先）: ' + skippedSrc.join(' / '));
   // 個人提携: 前月より前の月の未払いも支払い予定に含める（月をまたいで清算済みになった予約など）
   var indivOwed = {};
@@ -425,6 +428,10 @@ function sendShopMonthlyReportsCore_(opt) {
         return;
       }
       var owedAll = indivOwed[shopId] || 0;
+      if (INDIVIDUAL_PAYOUT_NOTICE_TO_GROUPS && indivPartners[shopId].kind === 'individual') {
+        adminLines.push(sendIndividualPayoutNotice_(props.bookingBotToken, groupChatId, shopId, shopName, ymLabel, owedAll, indivLangsByShop[shopId]));
+        return;
+      }
       var okIndiv = toGroups && sendViaBookingBot_(props.bookingBotToken, groupChatId,
         buildIndividualMonthlyReport_(shopName, ymLabel, a, yourPct, owedAll, indivLangsByShop[shopId]));
       adminLines.push(mark(okIndiv) + (indivPartners[shopId].kind === 'restaurant' ? '🍽 ' : '🙋 ') + shopName + kindLabel + ': ' + a.count + '件 / 売上' + a.sales.toFixed(2) +
@@ -442,6 +449,15 @@ function sendShopMonthlyReportsCore_(opt) {
       (a.owedToShop > 0 ? ' / 当社→店 未払い' + a.owedToShop.toFixed(2) + '$' : ''));
   });
 
+  // グループがつながっていない紹介者に払うものがある時は、黙って抜けないよう管理グループへ
+  var linkedIds = {};
+  linkedShops.forEach(function(r) { linkedIds[String(r[idx['shop_id']])] = true; });
+  Object.keys(indivOwed).forEach(function(sid) {
+    if (!linkedIds[sid] && indivOwed[sid] > 0 && indivPartners[sid]) {
+      adminLines.push('⚠️ ' + (indivPartners[sid].name || sid) + ': 紹介料の未払い' + indivOwed[sid].toFixed(2) + '$ がありますが、グループがつながっていないため案内を送っていません');
+    }
+  });
+
   // 管理グループへ日本語サマリー
   try {
     var cfg = getConfig();
@@ -454,6 +470,24 @@ function sendShopMonthlyReportsCore_(opt) {
   } catch (err) {
     Logger.log('⚠️ 管理サマリー送信失敗: ' + err);
   }
+}
+
+/**
+ * 個人の紹介者1人へ、お支払いのご案内を送る（2026-12-19）。払うものが無い月は送らない・同じ月に2回送らない
+ * @return {string} 管理グループのまとめに出す1行
+ */
+function sendIndividualPayoutNotice_(token, groupChatId, shopId, shopName, ymLabel, owedAll, langs) {
+  var head = '🙋 ' + shopName + '（個人の紹介者）: ';
+  if (!(owedAll > 0)) return '➖ ' + head + 'お支払いする紹介料はありません（グループには送っていません）';
+  var key = individualPayoutSentKey_(shopId, ymLabel);
+  var sp = PropertiesService.getScriptProperties();
+  var sum = '紹介料 ' + owedAll.toFixed(2) + '$ を10日までに ABA で支払い';
+  if (sp.getProperty(key)) return 'ℹ️ ' + head + '案内は送信済み。' + sum;
+  var rows = individualUnpaidRows_(shopId, ymLabel);
+  var ok = rows.length > 0 && sendViaBookingBot_(token, groupChatId, buildIndividualPayoutNotice_(shopName, rows, langs));
+  if (!ok) return '❌ ' + head + '案内を送れませんでした（グループに届いていないか確かめてから sendIndividualPartnerReportsNow を手で実行）。' + sum;
+  sp.setProperty(key, formatOpsDateTime_(new Date()));
+  return '✅ ' + head + '案内を送りました（' + rows.length + '件・ABA の QR をお願いしました）。' + sum + ' → 払ったらコミッション台帳を「支払済み」に';
 }
 
 /**

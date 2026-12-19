@@ -116,6 +116,7 @@
 
 ### 📱 スタッフのアプリを変えたら（恒久・2026-12-18 Daisuke 指示）
 - **アプリの画面や操作が変わる変更は、説明動画の更新まで終えて完了**。Day1 リポで `PYTHONUTF8=1 python tools/app_guide/update.py --check` → 変わったアプリを作り直す（手順: Day1 `tools/app_guide/README.md`・クメール語の字幕は Panha 校閲）
+- **紹介のお客さんの説明書（PDF・名鑑の「動画・マニュアル」）も同じ決まり**（2026-12-19 Daisuke 指示）。`PYTHONUTF8=1 python tools/motors_referral_sop/update.py --check` → 変わっていたら作り直す（同じファイルに上書き）。個人提携のお礼・支払いの決まりを変えた時も対象
 - 現場アプリは `field/`（ロンさん）と `field-next/`（ティムンさん・ナビンさん）の**2つが本番**。直したら両方に入れる（手順: docs/DEPLOY.md）
 
 ## 📊 メインスプシ『📒Samurai Motors 経費・勤務関連』

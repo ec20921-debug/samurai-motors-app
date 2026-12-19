@@ -208,3 +208,29 @@ test('月報（英語＋クメール語）: 見出しは1行・文は言語ご�
     /\nNo referred jobs last month — thank you for your support!\nខែមុនមិនមានការងារដែលអ្នកបានណែនាំមកទេ។ សូមអរគុណដែលគាំទ្រយើងជានិច្ច!\n/);
   assert.deepEqual(Array.from(run('individualGroupLangsOps_({ "グループへの通知の言語": "日本語" })')), ['ja']);
 });
+
+test('お支払いのご案内（2026-12-19）: 未払いだけ・前月まで・古い順。合計と10日・ABA の QR のお願い', () => {
+  const run = load('v7-operations', ['PartnerLangOps.gs', 'IndividualPartnerOps.gs']);
+  const row = (day, svc, usd, status, id) => ({ obj: { shop_id: id || 'S', '施工日': day, '施工内容': svc, 'コミッション額(USD)': usd, '集金者': '当社', '支払ステータス': status || '未払い' } });
+  const rows = [row('2026-12-25', 'WASH + GLASS_3,HEADLIGHT', 15.6), row('2026-12-19', 'BODY', 9), row('2027-01-02', 'WASH', 6), row('2026-12-20', 'WASH', 6, '支払済み'), row('2026-12-21', 'WASH', 6, '', 'OTHER')];
+  run('getCommissionSheet_ = function() { return null; }; readSheetObjects_ = function() { return ' + JSON.stringify(rows) + '; };');
+  const text = (langs) => run('buildIndividualPayoutNotice_("Demo Friend", individualUnpaidRows_("S", "2026-12"), ' + JSON.stringify(langs) + ')');
+  console.log(text(['en', 'km']) + '\n-----\n' + text(['ja']));
+  assert.equal(text(['ja']), [
+    'Demo Friend',
+    '🙏 先月はお客様をご紹介いただき、ありがとうございました！',
+    '',
+    '🚗 ご紹介の作業: 2',
+    '・12/19 BODY → 9.00$',
+    '・12/25 WASH + GLASS 3 + HEADLIGHT → 15.60$',
+    '💰 紹介料の合計: 24.60$',
+    '',
+    '📅 24.60$ を、今月10日までに ABA でお支払いします。',
+    '',
+    '📲 お支払いのため、ABA の QR コードをこのグループに送ってください。'
+  ].join('\n'));
+  assert.match(text(['en', 'km']), /Total commission \/ កម្រៃជើងសារសរុប: 24\.60\$/);
+  const many = run('buildIndividualPayoutNotice_("D", ' + JSON.stringify(Array.from({ length: 200 }, () => ({ day: '2026-12-01', services: 'WASH + GLASS ALL + HEADLIGHT MAGIC + BODY', commission: 30 }))) + ', ["ja","en","km"])');
+  assert.ok(many.length < 4096);
+  assert.match(many, /ほか 170 件/);
+});
