@@ -7,7 +7,7 @@
  *
  * 【設計方針】
  *   - Webhook ではなくポーリング方式（v7 と同じく運用シンプルさを優先）
- *   - 1分間隔トリガー `pollInternalBot` で実行
+ *   - 1分間隔トリガー `pollInternalBot` で実行（届いた分は同じ実行の中で処理する・2026-12-19〜）
  *   - offset は ScriptProperties に保存（キー: poll_offset_internal）
  *   - 1回の実行で最大 100件まで取得（Telegram API 上限）
  */
@@ -42,7 +42,7 @@ function pollInternalBot() {
   }
 
   const updates = res.result || [];
-  if (updates.length === 0) return;
+  if (updates.length === 0) { pollQueueTick_(false); return; }   // 届いていない回は、5分に1回だけやり残しを見る（2026-12-19）
 
   let maxUpdateId = offset - 1;
   let enqueued = 0;
@@ -61,12 +61,15 @@ function pollInternalBot() {
   props.setProperty(offsetKey, String(maxUpdateId + 1));
 
   Logger.log('📡 pollInternalBot: 取得=' + updates.length + ' enqueued=' + enqueued + ' nextOffset=' + (maxUpdateId + 1));
+
+  // 届いた分は、同じ実行の中ですぐ処理する（別の毎分トリガー processInternalQueue はやめた・2026-12-19）
+  pollQueueTick_(true);
 }
 
 /**
  * 1分トリガー一括セットアップ
  * - pollInternalBot       : 1分
- * - processInternalQueue  : 1分
+ * - processInternalQueue  : トリガーなし（pollInternalBot の中から呼ぶ・2026-12-19〜）
  * - cleanupOldProcessedIds: 1時間
  */
 function setupInternalBotTriggers() {
@@ -80,12 +83,11 @@ function setupInternalBotTriggers() {
   });
 
   ScriptApp.newTrigger('pollInternalBot').timeBased().everyMinutes(1).create();
-  ScriptApp.newTrigger('processInternalQueue').timeBased().everyMinutes(1).create();
   ScriptApp.newTrigger('cleanupOldProcessedIds').timeBased().everyHours(1).create();
 
   Logger.log('✅ 勤務Bot トリガー設定完了');
   Logger.log('  - pollInternalBot        : 1分');
-  Logger.log('  - processInternalQueue   : 1分');
+  Logger.log('  - processInternalQueue   : トリガーなし（pollInternalBot の中から）');
   Logger.log('  - cleanupOldProcessedIds : 1時間');
 }
 

@@ -65,11 +65,16 @@ function sendPendingQueue_(tabName, label) {
 
 // ---------------------------------------------------------------- Facebook 週次レポート（2026-12-01 Daisuke「管理グループの chat_id につないで」）
 // Day1 の tools/meta_insights.py --report --mail（毎週月曜の定期タスク）が、Gmail と同じ要約を
-// タブ「13_FB週次レポート」に「未送信」で1行入れる。ここでは時刻窓を設けず、次の1分トリガーで日報トピックへ送る。
+// タブ「13_FB週次レポート」に「未送信」で1行入れる。ここでは時刻窓を設けず、10分に1回の確認で日報トピックへ送る。
 const FB_WEEKLY_TAB_ = '13_FB週次レポート';
+const FB_WEEKLY_EVERY_MIN_ = 10;
 
-/** 1分トリガー（pollInternalBot）から毎分呼ばれる。未送信の行が無ければ何もしない */
+/**
+ * 1分トリガー（pollInternalBot）から毎分呼ばれる。シートを開くのは10分に1回だけ（毎分開くと、それだけで1日数十分の実行時間を使う・2026-12-19）
+ * ＝レポートが届くのは、行が入ってから最大10分後。未送信の行が無ければ何もしない
+ */
 function maybeSendFbWeekly_() {
+  if (new Date().getMinutes() % FB_WEEKLY_EVERY_MIN_ !== 0) return;
   sendPendingQueue_(FB_WEEKLY_TAB_, 'FB 週次レポート');
 }
 

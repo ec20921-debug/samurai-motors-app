@@ -3,7 +3,7 @@
  *
  * 【責務】
  *   勤務Bot からの Telegram update を ScriptProperties に溜め込み、
- *   1分間隔トリガー `processInternalQueue` で順次処理する。
+ *   pollInternalBot の中から `processInternalQueue` で順次処理する（2026-12-19〜・それまでは別の1分トリガー）。
  *
  * 【v7 との違い】
  *   勤務Bot はスタッフ数名 × ほぼ打刻のみ、という低頻度ユースケース。
@@ -28,8 +28,40 @@ function enqueueInternalUpdate(update) {
 }
 
 /**
+ * pollInternalBot の最後に呼ぶ（2026-12-19）。
+ *   これまで: 別の毎分トリガー processInternalQueue が、用が無くても1日1440回動いていた（実測 約63分/日）
+ *   これから: メッセージが届いた回は同じ実行の中ですぐ処理する（返事も最大1分早くなる）。
+ *             届いていない回は、5分に1回だけ「前に失敗して残った分」を見る。
+ * 古い毎分トリガーは、ここで1回だけ自動で外す（処理する場所を1つにして、二重処理を防ぐ）。
+ * 古い版のコードへ戻す時は、戻したあとに setupInternalBotTriggers を実行してトリガーを作り直すこと。
+ */
+const QUEUE_RETRY_EVERY_MIN_ = 5;
+const QUEUE_TRIGGER_GONE_CACHE_ = 'queue_trigger_gone_v1';
+
+function pollQueueTick_(hasNew) {
+  let removedNow = false;
+  try { removedNow = retireQueueTrigger_(); } catch (e) { Logger.log('⚠️ retireQueueTrigger_: ' + e); }
+  // 外した直後の回は処理しない（外す前に動き出した古いトリガーの実行と重ならないように。残りは次の「5分に1回」で拾う）
+  if (removedNow) return;
+  if (hasNew || new Date().getMinutes() % QUEUE_RETRY_EVERY_MIN_ === 0) processInternalQueue();
+}
+
+/** 古い毎分トリガー processInternalQueue を外す。外したら true。確認は6時間に1回（CacheService の印） */
+function retireQueueTrigger_() {
+  const cache = CacheService.getScriptCache();
+  if (cache.get(QUEUE_TRIGGER_GONE_CACHE_)) return false;
+  let removed = 0;
+  ScriptApp.getProjectTriggers().forEach(function(t) {
+    if (t.getHandlerFunction() === 'processInternalQueue') { ScriptApp.deleteTrigger(t); removed++; }
+  });
+  cache.put(QUEUE_TRIGGER_GONE_CACHE_, '1', 21600);
+  if (removed > 0) Logger.log('🧹 古い毎分トリガー processInternalQueue を外しました: ' + removed + '本');
+  return removed > 0;
+}
+
+/**
  * キューから update を取り出して処理する
- * 1分間隔トリガー想定、1回の実行で最大 20件
+ * pollInternalBot → pollQueueTick_ から呼ばれる（トリガーは無い・2026-12-19〜）、1回の実行で最大 20件
  */
 function processInternalQueue() {
   const props = PropertiesService.getScriptProperties();
