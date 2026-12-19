@@ -38,6 +38,38 @@ function handleBookingBotUpdate(update) {
     dispatchBookingMessage(msg);
   } catch (err) {
     Logger.log('❌ handleBookingBotUpdate error: ' + err + ' stack=' + (err.stack || ''));
+    // 2026-12-19: 失敗をログだけで終わらせない。やり直しはしない（途中まで返事を送っていると、お客様に同じ返事が2回届くため）
+    //   代わりに、管理グループへすぐ知らせる
+    notifyBookingBotFailure_(update, err);
+  }
+}
+
+var BOOKING_FAIL_NOTICE_EVERY_SEC_ = 600;   // 同じ相手・同じ種類の失敗の知らせは10分に1回まで（知らせの出しすぎを防ぐ）
+
+/** 予約Bot がメッセージを処理できなかった時に、管理グループへ知らせる。ここで例外は出さない */
+function notifyBookingBotFailure_(update, err) {
+  try {
+    var u = update || {};
+    var msg = u.message || u.edited_message || (u.callback_query && u.callback_query.message) || {};
+    var chatId = String((msg.chat && msg.chat.id) || (u.callback_query && u.callback_query.from && u.callback_query.from.id) || '');
+    var errText = String(err).substring(0, 200);
+    try {
+      var cache = CacheService.getScriptCache();
+      var ck = 'bkfail_' + chatId + '_' + errText.replace(/[^A-Za-z0-9]/g, '').substring(0, 40);
+      if (cache.get(ck)) return;
+      cache.put(ck, '1', BOOKING_FAIL_NOTICE_EVERY_SEC_);
+    } catch (ignore) { /* Cache が使えない時は、そのまま知らせる */ }
+    var cfg = getConfig();
+    var fromAdmin = chatId && chatId === String(cfg.adminGroupId);
+    sendMessage(BOT_TYPE.BOOKING, cfg.adminGroupId,
+      '⚠️ 予約Bot がメッセージを処理できませんでした（やり直しはしていません）\n' +
+      (fromAdmin ? '送り元: 管理グループ' : (chatId ? '送り元のチャットID: ' + chatId : '送り元: 不明')) +
+      ' / update_id: ' + (u.update_id === undefined ? '-' : u.update_id) + '\n' +
+      'エラー: ' + errText + '\n' +
+      (fromAdmin ? '管理グループからの返信が、お客様に届いていない可能性があります。該当のトピックで確認してください。'
+                 : 'お客様への返事が届いていない可能性があります。管理グループの該当トピックで確認してください。'));
+  } catch (e) {
+    Logger.log('⚠️ notifyBookingBotFailure_ 失敗(無視): ' + e);
   }
 }
 

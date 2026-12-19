@@ -84,7 +84,7 @@ function makeCtx(props) {
     apiChatSend: (body) => { calls.push(body); return { status: 'ok', sent: true }; }
   });
   vm.createContext(ctx);
-  ['TelegramAuth.gs', 'StaffGate.gs', 'Router.gs'].forEach((f) =>
+  ['TelegramAuth.gs', 'StaffGate.gs', 'BookingAuth.gs', 'Router.gs'].forEach((f) =>
     vm.runInContext(fs.readFileSync(path.join(ROOT, 'v7', f), 'utf8'), ctx, { filename: f }));
   return { ctx, store, cache, opts, calls };
 }
@@ -240,11 +240,11 @@ test('booking_init: 電話番号は署名で確かめた本人にだけ返す（
     getDispatchFee = function () { return null; };
     getBookingConfig = function () { return {}; };
   `, ctx);
-  assert.equal(ctx.apiBookingInit({ chatId: '555', _authUserId: '555', _authAgeSec: '60' }).customer.phone, '012345678');
-  assert.equal(ctx.apiBookingInit({ chatId: '555', _authUserId: '555', _authAgeSec: String(25 * 3600) }).customer.phone, '');
-  assert.equal(ctx.apiBookingInit({ chatId: '555', _authUserId: '', _authAgeSec: '' }).customer.phone, '');
-  assert.equal(ctx.apiBookingInit({ chatId: '555', _authUserId: '777', _authAgeSec: '60' }).customer.phone, '');
-  assert.equal(ctx.apiBookingInit({ chatId: '555' }).customer.name, 'Kim');   // 名前・顧客IDはこれまでどおり（予約画面が使う）
+  assert.equal(ctx.apiBookingInit({ chatId: '555', _bookAuth: '1', _authUserId: '555', _authAgeSec: '60' }).customer.phone, '012345678');
+  assert.equal(ctx.apiBookingInit({ chatId: '555', _bookAuth: '1', _authUserId: '555', _authAgeSec: String(25 * 3600) }).customer.phone, '');
+  assert.equal(ctx.apiBookingInit({ chatId: '555', _authUserId: '', _authAgeSec: '' }).customer, null);   // 2026-12-19: 本人確認が通らなければ、お客様の情報は返さない（BookingAuth.gs）
+  assert.equal(ctx.apiBookingInit({ chatId: '555', _authUserId: '777', _authAgeSec: '60' }).customer, null);
+  assert.equal(ctx.apiBookingInit({ chatId: '555', _bookAuth: '1' }).customer.name, 'Kim');   // 本人には、名前・顧客IDをこれまでどおり返す（予約画面が使う）
 });
 
 test('管理グループを確かめられない時・署名が古いだけの時も送り直せる。本当にスタッフでない人は送り直さない（2026-12-18）', () => {

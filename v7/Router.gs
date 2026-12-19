@@ -15,7 +15,7 @@
  *   GET:
  *     - ping                        : ヘルスチェック
  *     - auth_audit                  : 署名検証の記録（件数のみ・TelegramAuth.gs）
- *     - booking_init                : 予約画面初期データ（顧客情報+プラン+出張料。電話番号は署名で確かめた本人にだけ返す）
+ *     - booking_init                : 予約画面初期データ（顧客情報+プラン+出張料。顧客情報は署名で確かめた本人にだけ返す・2026-12-19 BookingAuth.gs）
  *     - booking_slots               : 指定日・プラン・車種の空き枠
  *     - booking_slots_range         : 12日分の空き枠（件数のみ）
  *     - menu_prices                 : メニュー価格（業務ミニアプリ用）
@@ -25,8 +25,8 @@
  *     - field_plates                : 現場アプリの「ナンバーの候補」（車と顧客タブ・PlateCustomer.gs）★スタッフ専用
  *     - manual_campaign_list        : 有効＆期間内の手動特価キャンペーン一覧 ★スタッフ専用
  *   POST:
- *     - booking_register_customer   : 新規顧客登録
- *     - booking_create              : 予約確定
+ *     - booking_register_customer   : 新規顧客登録（署名で確かめた本人だけ・BookingAuth.gs）
+ *     - booking_create              : 予約確定（署名で確かめた本人だけ・BookingAuth.gs）
  *     - job_start                   : 作業開始通知
  *     - job_end                     : 作業終了通知
  *     - job_photo                   : 写真を1枚ずつ先に受け取る（開始・終了は file_id で届く・JobPhotoPre.gs）
@@ -66,12 +66,14 @@ function doGet(e) {
       // 2026-10-27: 紹介者ご本人の割引は、署名で確かめた本人だけ（ReferralAttribution.gs selfPartnerDiscount_）。
       //   画面やURLが送った _authUserId は使わない（必ずここで入れ直す）
       e.parameter._authUserId = '';
+      e.parameter._bookAuth = '';   // 2026-12-19: 本人確認が通った印（BookingAuth.gs）。画面やURLが送った値は使わない
       if (action === 'booking_init') {
         try {
           const vg = verifyTelegramInitData_(extractInitData_(e.parameter));
           e.parameter._authUserId = (vg && vg.ok) ? String(vg.userId || '') : '';
           e.parameter._authAgeSec = (vg && vg.ok) ? String(vg.ageSec) : '';
-        } catch (eg) { e.parameter._authUserId = ''; e.parameter._authAgeSec = ''; }
+          e.parameter._bookAuth = bookingAuthCheck_(vg, e.parameter.chatId).ok ? '1' : '';
+        } catch (eg) { e.parameter._authUserId = ''; e.parameter._authAgeSec = ''; e.parameter._bookAuth = ''; }
       }
       delete e.parameter._tg; // 下流（ファネルログ等）に署名データを残さない
     }
@@ -184,13 +186,19 @@ function doPost(e) {
     // 2026-10-31: スタッフ専用の操作（旧 job-manager.html 含む）も署名を見る
     body._authUserId = '';
     body._staffUserId = staffUserId;
-    if (body.client_id || action === 'booking_create' || isStaffOnlyAction_(action)) {
+    var bookAuth = null;   // 2026-12-19: 予約の受け口の本人確認（BookingAuth.gs）
+    if (body.client_id || isBookingAuthAction_(action) || isStaffOnlyAction_(action)) {
       try {
         var vAuth = verifyTelegramInitData_(extractInitData_(body));
         body._authUserId = (vAuth && vAuth.ok) ? String(vAuth.userId || '') : '';
-      } catch (eAuth) { body._authUserId = ''; }
+        if (isBookingAuthAction_(action)) bookAuth = bookingAuthCheck_(vAuth, body.chatId);
+      } catch (eAuth) { body._authUserId = ''; if (isBookingAuthAction_(action)) bookAuth = { ok: false, reason: 'verify_error' }; }
     }
     delete body._tgInitData;
+    // 署名が無い・別の人の署名・古すぎる署名では、登録も予約もしない（'audit' の時は今までどおり通す）
+    if (isBookingAuthAction_(action) && !(bookAuth && bookAuth.ok) && bookingAuthEnforced_()) {
+      return jsonResponse(bookingAuthDenied_(bookAuth ? bookAuth.reason : 'missing'));
+    }
 
     switch (action) {
       case 'booking_register_customer':
@@ -290,15 +298,21 @@ function apiBookingInit(params) {
   const chatId = String(params.chatId || '');
   if (!chatId) return { status: 'error', message: 'chatId required' };
 
+  // 2026-12-19: 本人確認（BookingAuth.gs）。通っていない時は、メニューと料金だけを返す。
+  //   お客様の情報・その人に付いた紹介や流入元は引かない（他人のチャットID を名乗って中を見られないように）。
+  //   画面の ?src=（専用QR）は今までどおり効く
+  const unauth = (typeof bookingAuthEnforced_ === 'function') && bookingAuthEnforced_() && !params._bookAuth;
+  const lookupId = unauth ? '' : chatId;
+
   // ファネル計測: ミニアプリ起動を記録(失敗しても無視)
   // 2026-10-26: 予約画面が流入元を確かめ直す取り直し（recheck=1）は起動ではないので数えない
-  if (typeof logFunnelEvent === 'function' && !params.recheck) {
+  if (typeof logFunnelEvent === 'function' && !params.recheck && !unauth) {
     logFunnelEvent(chatId, 'miniapp_opened', 'booking.html', '', { params: params });
   }
 
   let customer = null;
   // 2026-10-08: 起動専用の軽い検索（シート1回読み。BookingFast.gs）
-  const row = findCustomerForInit_(chatId);
+  const row = unauth ? null : findCustomerForInit_(chatId);
   if (row) {
     customer = {
       customerId: row.data['顧客ID'],
@@ -340,8 +354,8 @@ function apiBookingInit(params) {
   //   2026-10-27: 紹介者ご本人（店マスター「本人chat_id」）は本人割引を同じ形で返す（createBooking と同じ判定）
   let shop = false;
   try {
-    const selfPartner = (typeof selfPartnerDiscount_ === 'function') ? selfPartnerDiscount_(chatId, params._authUserId) : null;
-    const partnerRef = (typeof getReferralPartnerRef_ === 'function') ? getReferralPartnerRef_(chatId) : '';
+    const selfPartner = (typeof selfPartnerDiscount_ === 'function') ? selfPartnerDiscount_(lookupId, params._authUserId) : null;
+    const partnerRef = (typeof getReferralPartnerRef_ === 'function') ? getReferralPartnerRef_(lookupId) : '';
     if (selfPartner && typeof selfPartnerCampaign_ === 'function') {
       shop = true;
       const sc = selfPartnerCampaign_(selfPartner);
@@ -361,7 +375,7 @@ function apiBookingInit(params) {
   let source = null;
   try {
     if (typeof resolveBookingSource_ === 'function') {
-      const srcCfg = resolveBookingSource_(chatId, params.src);
+      const srcCfg = resolveBookingSource_(lookupId, params.src);
       source = sourceInitPayload_(srcCfg);
       // 2026-10-26: 「出張料なし」の流入元（Picasso 住民）は予約画面の出張料も 0（createBooking と同じ判定）
       if (typeof sourceDispatchFeeTable_ === 'function') dispatchFee = sourceDispatchFeeTable_(srcCfg);
@@ -378,7 +392,8 @@ function apiBookingInit(params) {
     dispatchFee: dispatchFee,
     campaign: campaign,
     source: source,
-    shop: shop        // 提携店QR経由（予約画面が取り直しを止める目印。店名などは渡さない）
+    shop: shop,       // 提携店QR経由（予約画面が取り直しを止める目印。店名などは渡さない）
+    authRequired: unauth   // 2026-12-19: 本人確認が通っていない（このままでは登録・予約はできない）
   };
 }
 
