@@ -40,7 +40,9 @@ function leaveDays_(row) {
 /** 管理グループに出す文（素の文字） */
 function leaveNotifyText_(row, name) {
   const same = String(row.start_date) === String(row.end_date);
-  const days = leaveDateJa_(row.start_date) + (same ? '' : ' 〜 ' + leaveDateJa_(row.end_date)) + '・' + leaveDays_(row) + '日';
+  const half = row.part === 'am' ? '午前休' : row.part === 'pm' ? '午後休' : '';   // 2026-12-19: 午前休・午後休は1日だけ（0.5日）
+  const days = half ? leaveDateJa_(row.start_date) + '・' + half + '（0.5日）'
+    : leaveDateJa_(row.start_date) + (same ? '' : ' 〜 ' + leaveDateJa_(row.end_date)) + '・' + leaveDays_(row) + '日';
   let reason = String(row.reason || '').trim();
   if (reason.length > LEAVE_NOTIFY_REASON_MAX_) reason = reason.substring(0, LEAVE_NOTIFY_REASON_MAX_) + '…';
   let at = '';
@@ -103,7 +105,7 @@ function leaveNotify_(body) {
     const role = portalRoleOf_(token, apikey);
     if (!role) return { ok: false, error: 'FORBIDDEN' };
     if (leaveNotifiedIds_().indexOf(id) !== -1) return { ok: true, result: 'already' };
-    const rows = leaveSbGet_('/rest/v1/leave_requests?id=eq.' + id + '&select=id,staff_id,start_date,end_date,kind,reason,status,created_at', token, apikey);
+    const rows = leaveSbGet_('/rest/v1/leave_requests?id=eq.' + id + '&select=id,staff_id,start_date,end_date,kind,part,reason,status,created_at', token, apikey);
     if (!rows || !rows.length) return { ok: false, error: 'NOT_FOUND' };
     const row = rows[0];
     const age = Date.now() - Date.parse(row.created_at);

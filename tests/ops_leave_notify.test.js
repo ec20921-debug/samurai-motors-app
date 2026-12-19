@@ -47,6 +47,12 @@ test('文面: 理由なし・複数日・承認済み', () => {
   assert.ok(t.includes('理由: （書かれていません）')); assert.ok(t.includes('12/19（土） 〜 12/21（月）・3日'));
   assert.ok(t.includes('状態: 承認済み')); assert.ok(!t.includes('承認・却下できます')); assert.ok(t.includes('👤 STAFF-901\n'));
 });
+test('文面: 午前休・午後休は 0.5日と出る', () => {
+  const c = makeCtx();
+  assert.ok(c.api.leaveNotifyText_(Object.assign({}, ROW, { part: 'pm' }), 'x').includes('📅 12/19（土）・午後休（0.5日）'));
+  assert.ok(c.api.leaveNotifyText_(Object.assign({}, ROW, { part: 'am' }), 'x').includes('📅 12/19（土）・午前休（0.5日）'));
+  assert.ok(c.api.leaveNotifyText_(Object.assign({}, ROW, { part: 'full' }), 'x').includes('📅 12/19（土）・1日'));
+});
 test('文面: 長い理由は先頭だけ', () => {
   const c = makeCtx();
   const t = c.api.leaveNotifyText_(Object.assign({}, ROW, { reason: 'あ'.repeat(900) }), 'x');
