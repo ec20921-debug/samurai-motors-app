@@ -15,6 +15,9 @@
  *   - 単発: 状態=送信済 になったら二度と送らない
  *   - 毎週: 「最終送信日時」が同じ日付内なら再送しない（1日1回ガード）
  *   - 実行はロックで直列化（トリガー重複起動対策）
+ *   - 配信の途中で止まった時（6分制限・例外）のやり直し（2026-12-19）: 1人送るごとに「この予約・この日・この内容を送った人」の印を
+ *     CacheService に残す（最長6時間・campaignSchedMark_）。同じ日の窓の中でもう一度動いた時・人が時刻を直してやり直した時は、
+ *     印のある人には送らない。最後まで終わったら印を消す。印が読めない時は今までどおり全員に送る（シートに列は足さない）
  *
  * 【再利用】
  *   送信は Campaign.gs の executeBroadcast_ / buildRecipientList_ をそのまま使う。
@@ -365,9 +368,11 @@ function sendScheduledRow_(sh, sheetRow, row, type, todayStr) {
     return;
   }
 
+  // 2026-12-19: 途中で止まった時にやり直しても、同じ人に2回送らないための印（1人送るごとに付ける）
+  const mark = campaignSchedMark_(sheetRow, row, draft, todayStr);
   let result;
   try {
-    result = executeBroadcast_(draft, recipients); // 台帳/履歴記録も既存どおり走る
+    result = executeBroadcast_(draft, recipients, { sentMark: mark }); // 台帳/履歴記録も既存どおり走る
   } catch (e) {
     sh.getRange(sheetRow, SCHED_COL.STATUS).setValue('エラー');
     sh.getRange(sheetRow, SCHED_COL.NOTE).setValue('配信失敗: ' + e);
@@ -379,7 +384,61 @@ function sendScheduledRow_(sh, sheetRow, row, type, todayStr) {
   sh.getRange(sheetRow, SCHED_COL.LAST_SENT).setValue(new Date());
   sh.getRange(sheetRow, SCHED_COL.NOTE).setValue(
     '✅ ' + result.success + ' / ❌ ' + result.failed + ' / 🚫 ' + result.blocked +
-    '（' + result.campaignId + '）');
+    '（' + result.campaignId + '）' +
+    (result.skippedDup ? ' / やり直し: 前の回で送った ' + result.skippedDup + ' 名には送っていません' : ''));
+  // 最後まで終わったので印を消す（同じ日に人がわざと送り直す時は、今までどおり全員に送る）
+  mark.clear();
+}
+
+// 配信の途中で止まった時の印（CacheService）。6時間＝CacheService の上限
+const SCHED_MARK_TTL_SEC = 21600;
+const SCHED_MARK_MAX_CHARS = 95000;   // CacheService は 1件 100KB まで。これを超える分は印に残せない（その人たちは、やり直しでもう一度届きうる）
+
+/**
+ * 予約配信の「送った人」の印（2026-12-19）。
+ * 鍵 = 予約ID（無ければ行番号）＋ 送信日 ＋ 内容（言語・本文・画像・ボイス・動画）の要約。
+ *   内容を直してから送り直す時は別の配信として全員に送る（印は「同じ内容を同じ人に2回送らない」ためだけ）
+ * 印が読めない・書けない時は、今までどおりの動き（全員に送る）＝配信そのものは止めない
+ * @return {{has: function(string): boolean, add: function(string), clear: function(), key: string}}
+ */
+function campaignSchedMark_(sheetRow, row, draft, todayStr) {
+  let cache = null, key = '', sent = {}, list = [], full = false;
+  try {
+    const id = String(row[SCHED_COL.ID - 1] || '').trim() || ('row' + sheetRow);
+    const body = [draft.audience, draft.textKm, draft.textEn, draft.imageUrl, draft.voiceUrl, draft.videoUrl].join('\u0001');
+    const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, body, Utilities.Charset.UTF_8)
+      .map(function(b) { return ((b + 256) % 256).toString(16).padStart(2, '0'); }).join('');
+    key = 'campsched_sent:' + id + ':' + todayStr + ':' + digest;
+    cache = CacheService.getScriptCache();
+    const raw = cache.get(key);
+    if (raw) {
+      list = JSON.parse(raw) || [];
+      list.forEach(function(c) { sent[String(c)] = true; });
+    }
+  } catch (e) {
+    Logger.log('⚠️ campaignSchedMark_: 印を読めないので、今までどおり全員に送ります ' + e);
+    cache = null; sent = {}; list = [];
+  }
+  return {
+    key: key,
+    has: function(chatId) { return Object.prototype.hasOwnProperty.call(sent, String(chatId)); },
+    add: function(chatId) {
+      chatId = String(chatId);
+      if (!cache || full || Object.prototype.hasOwnProperty.call(sent, chatId)) return;
+      sent[chatId] = true;
+      list.push(chatId);
+      try {
+        const json = JSON.stringify(list);
+        if (json.length > SCHED_MARK_MAX_CHARS) { full = true; Logger.log('⚠️ campaignSchedMark_: 印がいっぱい（これ以降の人は印に残せません）'); return; }
+        cache.put(key, json, SCHED_MARK_TTL_SEC);
+      } catch (e) {
+        Logger.log('⚠️ campaignSchedMark_: 印を書けません（配信は続けます） ' + e);
+      }
+    },
+    clear: function() {
+      try { if (cache && key) cache.remove(key); } catch (e) {}
+    }
+  };
 }
 
 // =====================================================

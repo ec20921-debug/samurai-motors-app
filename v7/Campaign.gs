@@ -464,8 +464,17 @@ function classifyTgResult_(res) {
 
 /**
  * ブロードキャスト本体
+ *
+ * @param {Object} draft
+ * @param {Array} recipients
+ * @param {Object} [opts]
+ * @param {Object} [opts.sentMark] - 予約配信のやり直し用（2026-12-19・CampaignScheduler.gs campaignSchedMark_）。
+ *   { has(chatId), add(chatId) }。has が true の人には送らない（前の回で送った人）。1人送るごとに add で印を付ける。
+ *   渡さない時（手動の一斉送信）は今までどおり全員に送る
  */
-function executeBroadcast_(draft, recipients) {
+function executeBroadcast_(draft, recipients, opts) {
+  const sentMark = (opts && opts.sentMark) || null;
+  let skippedDup = 0;
   const campaignId = 'CAMP-' + Utilities.formatDate(
     new Date(), 'Asia/Phnom_Penh', 'yyyyMMdd-HHmmss'
   );
@@ -492,6 +501,8 @@ function executeBroadcast_(draft, recipients) {
 
   for (let i = 0; i < recipients.length; i++) {
     const r = recipients[i];
+    // 2026-12-19: 途中で止まった予約配信のやり直し。前の回で送った人には、もう一度送らない
+    if (sentMark && sentMark.has(r.chatId)) { skippedDup += 1; continue; }
     const text = pickCampaignText_(draft, r);
     const preview = text ? (text.length > 80 ? text.substring(0, 80) + '…' : text) : '';
 
@@ -506,6 +517,9 @@ function executeBroadcast_(draft, recipients) {
     // 2026-06-01 新方式: 画像(最大3枚)アルバム＋動画は best-effort で先に送り、
     // 本文は別テキスト(最大4096字)で送る（写真キャプション1024字制限を回避）。ボイスも送る。
     const mainRes = deliverCampaign_(r.chatId, draft, text, videoCache, photoCache);
+    // 送り終えたらすぐ印（成功・失敗・ブロックのどれでも。失敗でも画像だけ先に届いていることがあるため、やり直しでは送らない）
+    const markAt = Date.now();
+    if (sentMark) sentMark.add(r.chatId);
     const cls = classifyTgResult_(mainRes);
 
     if (cls.ok) {
@@ -521,7 +535,9 @@ function executeBroadcast_(draft, recipients) {
     }
 
     if (i < recipients.length - 1) {
-      Utilities.sleep(CAMPAIGN_SEND_INTERVAL_MS);
+      // 印を付けるのにかかった時間は、送信の間隔から引く（配信全体の時間を延ばさない＝6分制限に近づけない）
+      const wait = sentMark ? CAMPAIGN_SEND_INTERVAL_MS - (Date.now() - markAt) : CAMPAIGN_SEND_INTERVAL_MS;
+      if (wait > 0) Utilities.sleep(wait);
     }
   }
 
@@ -542,7 +558,8 @@ function executeBroadcast_(draft, recipients) {
     success:    success,
     failed:     failed,
     blocked:    blocked,
-    langLabel:  langLabel
+    langLabel:  langLabel,
+    skippedDup: skippedDup   // やり直しで「前の回で送った」ため送らなかった人数（ふだんは 0）
   };
 
   // 台帳に1行追記（いつ・何を・何語で・送信数/成否を全文保存）
