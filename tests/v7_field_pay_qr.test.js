@@ -14,8 +14,8 @@ function load(row, o) {
   o = o || {};
   const store = {}, sent = [];
   const ctx = { console, Logger: { log() {} }, SHEET_NAMES: { JOBS: 'J', BOOKINGS: 'B' }, BOT_TYPE: { BOOKING: 'b' },
-    CacheService: { getScriptCache: () => ({ get: (k) => (k in store ? store[k] : null), put: (k, v) => { store[k] = v; } }) },
-    LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+    CacheService: { getScriptCache: () => ({ get: (k) => (k in store ? store[k] : null), put: (k, v) => { store[k] = v; }, remove: (k) => { delete store[k]; } }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => !o.busy, releaseLock() {} }) },
     Utilities: { base64Encode: () => 'QUJD' },
     DriveApp: { getFileById: () => { if (o.driveDown) throw new Error('x'); return { getBlob: () => ({ getBytes: () => ({ length: o.big ? 9e6 : 3 }), getContentType: () => o.type || 'image/jpeg' }) }; } } };
   vm.createContext(ctx);
@@ -24,7 +24,7 @@ function load(row, o) {
     findRow: (s, col, v) => (s === 'J' ? (row && row[col] === v ? { rowIndex: 2, data: row } : null) : (o.booking && v === 'BK-1' ? { rowIndex: 3, data: { 'チャットID': o.booking } } : null)),
     getActiveQR: () => (o.noQr ? null : { imageUrl: 'https://drive.google.com/file/d/FAKEFILE/view', bank: 'ABA' }),
     getValidShopRef_: () => !!o.shopRef,
-    sendQRImage: (chat, url, cap) => { sent.push({ chat, cap }); return { ok: true }; }, sendMessage: () => ({ ok: true })
+    sendQRImage: (chat, url, cap) => { if (o.tgThrow) throw new Error('tg'); sent.push({ chat, cap }); return { ok: true }; }, sendMessage: () => ({ ok: true })
   });
   return { ctx, sent, store };
 }
@@ -63,6 +63,12 @@ test('予約のお客様は予約の Telegram へ。おかしな金額・番号�
   for (const a of [0, -5, 'abc', 99999]) assert.equal(x.ctx.apiJobPayQrV2(body({ amount: a })).error, 'INVALID_AMOUNT');
   assert.equal(x.ctx.apiJobPayQrV2(body({ job_client_id: 'x' })).error, 'INVALID_JOB_CLIENT_ID');
   assert.equal(load(null).ctx.apiJobPayQrV2(body()).result, 'no_job');
+});
+test('混んでいる・Telegram が落ちている時は送り直してもらう。直ったら1回だけ届く', () => {
+  const o = { busy: true }, x = load(row({ '顧客チャットID': 'C1' }), o);
+  let r = x.ctx.apiJobPayQrV2(body()); assert.equal(r.error, 'BUSY'); assert.equal(r.retryable, true);
+  o.busy = false; o.tgThrow = true; assert.equal(x.ctx.apiJobPayQrV2(body()).retryable, true); assert.equal(x.sent.length, 0);
+  o.tgThrow = false; assert.equal(x.ctx.apiJobPayQrV2(body()).result, 'sent'); assert.equal(x.ctx.apiJobPayQrV2(body()).result, 'duplicate'); assert.equal(x.sent.length, 1);
 });
 test('窓口: スタッフだけ（設定が記録だけでも止める）・作業の記録にはしない', () => {
   const g = fs.readFileSync(path.join(V7, 'StaffGate.gs'), 'utf8'), r = fs.readFileSync(path.join(V7, 'Router.gs'), 'utf8');
