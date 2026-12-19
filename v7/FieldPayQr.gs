@@ -42,7 +42,9 @@ function apiJobPayQrV2(body) {
   CacheService.getScriptCache().put('payqr:' + jcid, String(amount), PAY_QR_KEEP_SEC_);
   var row = findRow(SHEET_NAMES.JOBS, 'client_id', jcid);
   if (!row) return jobEcho_({ status: 'ok', result: 'no_job' }, body);
-  return jobEcho_({ status: 'ok', result: payQrSend_(row.data, payQrChat_(row.data)) }, body);
+  var result = payQrSend_(row.data, payQrChat_(row.data));
+  if (result === 'busy') return jobErr_(body, 'BUSY', true);   // 混んでいて送れていない＝端末が少し後に送り直す
+  return jobEcho_({ status: 'ok', result: result }, body);
 }
 
 /** 作業のお客様の Telegram（作業記録 → 予約の順）。つながっていなければ '' */
@@ -80,5 +82,11 @@ function payQrSend_(d, chatId) {
   } finally {
     lock.releaseLock();
   }
-  return sendManualPaymentInfo_(chatId, amount, '') ? 'sent' : 'not_for_customer';
+  try {
+    return sendManualPaymentInfo_(chatId, amount, '') ? 'sent' : 'not_for_customer';
+  } catch (e) {
+    Logger.log('⚠️ payQrSend_: ' + e);
+    cache.remove(key);   // 送れていないので印を外す（もう一度出した時・送り直しで届く）
+    return 'busy';
+  }
 }

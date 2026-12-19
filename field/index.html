@@ -867,8 +867,8 @@ function loadData(manual) {
   var p5 = fetchJSON(GAS_URL + '?action=field_plates').then(function (r) {
     if (r && r.status === 'ok' && Array.isArray(r.plates) && (r.plates.length || !S.plates.length)) { S.plates = r.plates; Outbox.kvSet('plates', r.plates); }
   }).catch(function () {});
-  var p6 = loadPayQr().catch(function () {});   // 支払いの ABA QR（2026-12-19）
-  return Promise.all([p1, p2, p3, p4, p5, p6]).then(function () {
+  loadPayQr().catch(function () {});   // 支払いの ABA QR（2026-12-19）。画像なので、ほかの表示を待たせない
+  return Promise.all([p1, p2, p3, p4, p5]).then(function () {
     if (S.view === 'home') render();
     else if (S.view === 'new' && $('njSug')) njRefreshSug();
     else if (S.view === 'shoppick' && $('sjList')) { $('sjList').innerHTML = sjListHtml(); bindSjList(); }
@@ -1987,8 +1987,10 @@ var PAY_QR_KM = 'សូមស្កេន QR ដើម្បីបង់ប្�
 function payQrJob(c) { return c.mode !== 'shop' && !isShopPay(c.pay) && c.pay !== 'free'; }   // お店が払う仕事・無料には出さない
 function payQrHtml(c) {
   if (!payQrJob(c)) return '';
-  return '<button type="button" class="btn ' + (c.payQrAmt ? 'sm ghost' : '') + '" id="payQrOpen" style="margin:4px 0 2px">' + (c.payQrAmt ? '✓ ' + t('payqr_again') : '📱 ' + t('payqr_btn')) + '<small>' + t('payqr_btn_s') + '</small></button>';
+  var shown = c.payQrAmt && c.payQrAmt === (Number(c.amount) || 0);   // 出した後に金額を直したら、青いボタンに戻る（お客さんに届いているのは前の金額）
+  return '<button type="button" class="btn ' + (shown ? 'sm ghost' : '') + '" id="payQrOpen" style="margin:4px 0 2px">' + (shown ? '✓ ' + t('payqr_again') : '📱 ' + t('payqr_btn')) + '<small>' + t('payqr_btn_s') + '</small></button>';
 }
+function bindPayQr(c) { var po = $('payQrOpen'); if (po) po.onclick = function () { openPayQr(c); }; }
 function loadPayQr() {
   var have = S.payQr && S.payQr.img ? S.payQr.id : '';
   return fetchJSON(GAS_URL + '?action=field_pay_qr&have=' + encodeURIComponent(have)).then(function (r) {
@@ -2192,7 +2194,7 @@ function renderJob() {
   bindStrips();
   bindJob();
   var jc = $('jobCancel'); if (jc) jc.onclick = cancelCurJob;
-  var po = $('payQrOpen'); if (po) po.onclick = function () { openPayQr(c); };   // 2026-12-19
+  bindPayQr(c);   // 2026-12-19
   var qo = $('qrOpen'); if (qo) qo.onclick = function () { openQr(c); };
   if (c.mode === 'shop') bindSjJob(c);
   renderBar();
@@ -2295,7 +2297,7 @@ function bindJob() {
   if (c.step === 'close') bindRef(function (id) { c.job.refId = id; saveDraft(); renderJob(); });
   document.querySelectorAll('[data-src]').forEach(function (b) { b.onclick = function () { c.src = b.getAttribute('data-src'); saveDraft(); renderJob(); }; });
   var ss = $('shopSel'); if (ss) ss.onchange = function () { c.shop = ss.value || ''; applyShopAmount(c); saveDraft(); renderJob(); };
-  var am = $('amt'); if (am) am.oninput = function () { c.amount = parseFloat(am.value) || 0; saveDraft(); renderBar(); };
+  var am = $('amt'); if (am) am.oninput = function () { c.amount = parseFloat(am.value) || 0; saveDraft(); renderBar(); var po = $('payQrOpen'); if (po) { po.outerHTML = payQrHtml(c); bindPayQr(c); } };
 
   bindPause(function () { renderJob(); renderBar(); });
   if (c.step === 'work') {
