@@ -402,7 +402,8 @@ const SCHED_MARK_MAX_CHARS = 95000;   // CacheService は 1件 100KB まで。�
  * @return {{has: function(string): boolean, add: function(string), clear: function(), key: string}}
  */
 function campaignSchedMark_(sheetRow, row, draft, todayStr) {
-  let cache = null, key = '', sent = {}, list = [], full = false;
+  // prev = 前の回までに送った人（has はこれだけを見る。この回に送った人は見ない＝顧客シートに同じチャットIDが2行ある時の動きを変えない）
+  let cache = null, key = '', prev = {}, sent = {}, list = [], full = false;
   try {
     const id = String(row[SCHED_COL.ID - 1] || '').trim() || ('row' + sheetRow);
     const body = [draft.audience, draft.textKm, draft.textEn, draft.imageUrl, draft.voiceUrl, draft.videoUrl].join('\u0001');
@@ -413,15 +414,15 @@ function campaignSchedMark_(sheetRow, row, draft, todayStr) {
     const raw = cache.get(key);
     if (raw) {
       list = JSON.parse(raw) || [];
-      list.forEach(function(c) { sent[String(c)] = true; });
+      list.forEach(function(c) { prev[String(c)] = true; sent[String(c)] = true; });
     }
   } catch (e) {
     Logger.log('⚠️ campaignSchedMark_: 印を読めないので、今までどおり全員に送ります ' + e);
-    cache = null; sent = {}; list = [];
+    cache = null; prev = {}; sent = {}; list = [];
   }
   return {
     key: key,
-    has: function(chatId) { return Object.prototype.hasOwnProperty.call(sent, String(chatId)); },
+    has: function(chatId) { return Object.prototype.hasOwnProperty.call(prev, String(chatId)); },
     add: function(chatId) {
       chatId = String(chatId);
       if (!cache || full || Object.prototype.hasOwnProperty.call(sent, chatId)) return;

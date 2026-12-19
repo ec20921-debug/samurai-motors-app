@@ -92,6 +92,21 @@ test('作業記録を読んでいる間に開始が届いても、次の回は�
   assert.equal(w.st.opens, 2, '開始の時刻が印より新しいので開く');
 });
 
+test('開始の行がまだ見えないうちに読んで印を付けても、開始から10分は開く（その後は印を信じる）', () => {
+  const w = load([row({ '作業状態': '完了' })]);
+  w.ctx.jobEndWatchNoteStart_();    // 開始の印は入ったが、行はまだほかの実行から見えない
+  assert.equal(w.ctx.jobEndWatch_(NOW), 0);
+  assert.ok('jobendwatch_idle' in w.cacheStore, '行が見えないので印を付けてしまう');
+  w.rows.push(row());               // 開始の処理が終わって行が見えるようになった
+  w.ctx.jobEndWatch_(NOW);
+  assert.equal(w.st.opens, 2, '開始の少し後に付けた印は信じない');
+  // 開始から十分たってから付いた印は信じる
+  const w2 = load([row({ '作業状態': '完了' })]);
+  w2.cacheStore.jobendwatch_start = String(Date.now() - 11 * 60 * 1000);
+  w2.ctx.jobEndWatch_(NOW); w2.ctx.jobEndWatch_(NOW);
+  assert.equal(w2.st.opens, 1);
+});
+
 test('印が消えた・Cache が読めない時は開く（安全側）。Cache が使えなくても作業開始は止めない', () => {
   const w = load([row({ '作業状態': '完了' })]);
   w.ctx.jobEndWatch_(NOW); w.ctx.jobEndWatch_(NOW);

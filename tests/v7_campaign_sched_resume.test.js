@@ -101,6 +101,13 @@ test('内容を直してからの送り直し・別の日・別の予約は、�
   assert.equal(w3.st.delivered.length, 5, '別の日は全員');
 });
 
+test('顧客シートに同じチャットIDが2行あっても、動きは今までどおり（2行とも送る・やり直しとは数えない）', () => {
+  const w = load();
+  w.ctx.buildRecipientList_ = () => ['7000001', '7000001', '7000003'].map((c, i) => ({ customerId: 'C' + i, chatId: c, name: 'テスト', rowIndex: i + 2 }));
+  assert.deepEqual(w.run(), ['7000001', '7000001', '7000003']);
+  assert.equal(w.note(), '✅ 3 / ❌ 0 / 🚫 0（CAMP-20261219-100000）');
+});
+
 test('印が読めない・書けない時は、今までどおり全員に送る（配信は止めない）', () => {
   const down = load({ cacheDown: true });
   assert.deepEqual(down.run(), PEOPLE); assert.equal(down.status(), '送信済');

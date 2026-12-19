@@ -19,7 +19,7 @@
  * 用が無い時はシートを開かない（2026-12-19・自動実行の時間を減らす）:
  *   - 作業記録を読んで見張る作業が1つも無かった時、「いまは無い」の印（CacheService・最長1時間）を付ける。印がある間は作業記録を開かない
  *   - 作業開始の行を足す所（JobIdempotency.gs jobAppendStartRow_・JobManager.gs apiJobStart）が印を消し、開始の時刻を残す
- *     → 次の見回りからまた開く。印を付ける直前に開始が届いていた時も、開始の時刻の方が新しいので開く
+ *     → 次の見回りからまた開く。印を付ける直前（10分以内）に開始が届いていた時も開く（開始の行がまだ見えないうちに読んだ時のため）
  *   - 印が消えた・読めない時は開く（安全側）。印は1時間で切れるので、1時間に1回は必ず開く
  *   - 引き換え: シートを手で「作業中」に直した行・開始の印を残せなかった作業は、気づくのが最長1時間遅れる
  */
@@ -34,6 +34,9 @@ var JOB_END_WATCH_RETRY_SEC_ = 600; // 管理グループへ送れなかった�
 var JOB_END_WATCH_IDLE_SEC_ = 3600; // 「見張る作業はいま無い」の印をおぼえておく時間（秒）。切れたら必ず作業記録を開く
 var JOB_END_WATCH_IDLE_KEY_ = 'jobendwatch_idle';    // 値 = 作業記録を読み始めた時刻（ミリ秒）
 var JOB_END_WATCH_START_KEY_ = 'jobendwatch_start';  // 値 = いちばん新しい作業開始の時刻（ミリ秒）
+// 作業開始の行は、開始の処理（写真の保存・Telegram への送信）が終わるまで、ほかの実行から見えないことがある（シートへの書き込みはまとめて出る）。
+// 開始の印からこの時間は、「いまは無い」の印があっても作業記録を開く（GAS の実行は最長6分。余裕を見て10分）
+var JOB_END_WATCH_START_GRACE_MS_ = 10 * 60 * 1000;
 
 /** 見張りの入口。知らせた件数を返す */
 function jobEndWatch_(now) {
@@ -91,8 +94,9 @@ function jobEndWatchIdle_() {
     var idleAt = Number(got[JOB_END_WATCH_IDLE_KEY_] || 0);
     if (!(idleAt > 0)) return false;
     var startAt = Number(got[JOB_END_WATCH_START_KEY_] || 0);
-    // 作業記録を読んでいる間に届いた開始（印を消した後で、こちらが印を付け直した時）を見落とさない
-    if (startAt > 0 && startAt >= idleAt) return false;
+    // 作業記録を読んでいる間に届いた開始（印を消した後で、こちらが印を付け直した時）を見落とさない。
+    // 開始の行がまだ見えないうちに読んで印を付けた時のため、開始の少し後に付けた印も信じない
+    if (startAt > 0 && startAt >= idleAt - JOB_END_WATCH_START_GRACE_MS_) return false;
     return true;
   } catch (e) {
     return false;
