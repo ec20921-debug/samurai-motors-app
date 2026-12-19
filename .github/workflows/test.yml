@@ -1,0 +1,34 @@
+# テストを自動で流す（push と pull request のたび）
+#   - 流すのは `node --test "tests/*.test.js"` だけ。依存の install は無い（テストは Node の標準モジュールだけで動く）
+#   - 秘密の値（Secrets）は使わない。本番（GAS・Supabase・Telegram）にはつながない
+#   - 使う action は公式の2つだけ。タグではなくコミットの番号で固定する（上げる時は番号とコメントの版を一緒に直す）
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: リポジトリを取り出す
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Node を入れる（ローカルと同じ 24 系・LTS）
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: テストを流す
+        run: node --test "tests/*.test.js"

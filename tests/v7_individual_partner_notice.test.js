@@ -41,7 +41,7 @@ const BASE = {
   date: '2026-10-30', startTime: '15:00', endTime: '16:25'
 };
 const SELF = Object.assign({}, BASE, {
-  self: true, name: 'Hiro Sato', selfPct: 30,
+  self: true, name: 'Test Partner', selfPct: 30,
   serviceSubtotal: 30, discountAmount: 9, dispatchFee: 0, amount: 21,
   mapsUrl: 'https://www.google.com/maps?q=11.583616,104.897299', inStore: false
 });
@@ -62,7 +62,7 @@ test('紹介者ご本人の予約（英語＋クメール語）: 金額・地図
   const run = loadV7();
   assert.equal(notice(run, 'individualSelfBookingNotice_', SELF), [
     '✅ Booking confirmed / ការកក់ទទួលបានជោគជ័យ',
-    'Thank you, Hiro Sato! / សូមអរគុណ Hiro Sato!',
+    'Thank you, Test Partner! / សូមអរគុណ Test Partner!',
     '━━━━━━━━━━━━━━━━',
     '📋 BK-20261028-001',
     '📅 Fri 30 Oct 2026 · 15:00–16:25',
@@ -107,7 +107,7 @@ test('日本語の設定: 日付は 10/30(金)・見出しは日本語', () => {
   const run = loadV7({ 'SHOP-JA': '日本語' });
   assert.equal(notice(run, 'individualReferralBookingNotice_', BASE, 'SHOP-JA').split('\n').slice(0, 2).join('\n'),
     '📅 ご予約が入りました（ご紹介）\n🗓 10/30(金) · 15:00–16:25');
-  assert.match(notice(run, 'individualSelfBookingNotice_', SELF, 'SHOP-JA'), /^✅ ご予約を承りました\nHiro Sato さん、ありがとうございます！\n/);
+  assert.match(notice(run, 'individualSelfBookingNotice_', SELF, 'SHOP-JA'), /^✅ ご予約を承りました\nTest Partner さん、ありがとうございます！\n/);
 });
 
 test('クメール語の文がまだ無い文（本人登録リンクを開いた人への返事）: 英語＋クメール語なら英語だけ・クメール語だけの設定でも空にしない', () => {
@@ -118,18 +118,18 @@ test('クメール語の文がまだ無い文（本人登録リンクを開い�
 
 test('連携完了（英語＋クメール語）', () => {
   const run = loadV7();
-  assert.equal(run('individualConnectedText_("Hiro Sato", individualGroupLangs_("SHOP-HIRO"))'), [
-    '✅ Connected!', 'Partner: Hiro Sato', 'When someone you referred books with us, you\'ll get a message here.', '',
-    '✅ បានភ្ជាប់ក្រុមហើយ!', 'ដៃគូ: Hiro Sato', 'ដំណឹងអំពីការកក់ ពីភ្ញៀវដែលអ្នកបានណែនាំមក នឹងផ្ញើមកក្នុងក្រុមនេះ។'
+  assert.equal(run('individualConnectedText_("Test Partner", individualGroupLangs_("SHOP-HIRO"))'), [
+    '✅ Connected!', 'Partner: Test Partner', 'When someone you referred books with us, you\'ll get a message here.', '',
+    '✅ បានភ្ជាប់ក្រុមហើយ!', 'ដៃគូ: Test Partner', 'ដំណឹងអំពីការកក់ ពីភ្ញៀវដែលអ្នកបានណែនាំមក នឹងផ្ញើមកក្នុងក្រុមនេះ។'
   ].join('\n'));
 });
 
 test('はじめのご案内（英語＋クメール語・本人未登録・紹介割引なし）: 営業ボードの表示（v7-operations）と同じ文', () => {
   const run = loadV7();
-  const text = run('buildIndividualGroupGreeting_("Hiro Sato", 30, 0, individualGroupLangs_("SHOP-HIRO"), false)');
+  const text = run('buildIndividualGroupGreeting_("Test Partner", 30, 0, individualGroupLangs_("SHOP-HIRO"), false)');
   const km = text.split('\n\n').slice(4).join('\n\n');   // 英語は4かたまり（あいさつ・はじめに・紹介のしかた・締め）
   assert.equal(km, [
-    'សូមស្វាគមន៍ Hiro Sato មកកាន់ SAMURAI MOTORS! យើងនឹងផ្ញើដំណឹងមកក្នុងក្រុមនេះ។',
+    'សូមស្វាគមន៍ Test Partner មកកាន់ SAMURAI MOTORS! យើងនឹងផ្ញើដំណឹងមកក្នុងក្រុមនេះ។',
     '',
     '[ធ្វើតែម្តងគត់]',
     '1. ចុះឈ្មោះខ្លួនអ្នក៖ សូមបើក «🔑 តំណភ្ជាប់ចុះឈ្មោះ» ដែលនឹងមកដល់បន្ទាប់ (បើមានប៊ូតុង «START» បង្ហាញ សូមចុច)។ ការកក់របស់អ្នកផ្ទាល់ នឹងបានបញ្ចុះតម្លៃ 30% ពេលកក់។',
@@ -140,11 +140,11 @@ test('はじめのご案内（英語＋クメール語・本人未登録・紹�
     '',
     'បើមានអ្វីចង់សួរ សូមកុំស្ទាក់ស្ទើរសួរក្នុងក្រុមនេះ។ សូមអរគុណ!'
   ].join('\n'));
-  assert.match(text, /^Welcome to SAMURAI MOTORS, Hiro Sato!/);
+  assert.match(text, /^Welcome to SAMURAI MOTORS, Test Partner!/);
   // 月次レポート・10日払いの案内は出さない（2026-10-31 Daisuke「月次レポートは一旦無し」）
   assert.doesNotMatch(text, /each month|by the 10th|ដើមខែ|ថ្ងៃទី10|កម្រៃជើងសារ/);
   // 本人登録済み・紹介割引あり（20＋10）: 登録の案内なし・割引の行あり。% を二重に付けない
-  const done = run('buildIndividualGroupGreeting_("Hiro Sato", 20, 10, individualGroupLangs_("SHOP-HIRO"), true)');
+  const done = run('buildIndividualGroupGreeting_("Test Partner", 20, 10, individualGroupLangs_("SHOP-HIRO"), true)');
   assert.match(done, /\n\[ការកក់របស់អ្នកផ្ទាល់\] អ្នកបានចុះឈ្មោះរួចហើយ។ ការកក់របស់អ្នកផ្ទាល់ នឹងបានបញ្ចុះតម្លៃ 30% ពេលកក់។\n/);
   assert.match(done, /\n- ភ្ញៀវដែលអ្នកបានណែនាំមក នឹងបានបញ្ចុះតម្លៃ 10% លើសេវាទាំងអស់\n/);
   assert.match(done, /\nសូមចែករំលែកខិត្តប័ណ្ណ ឬ URL សម្រាប់ណែនាំ ដែលនឹងមកដល់បន្ទាប់ ទៅកាន់មិត្តភក្តិរបស់អ្នក។\n/);
@@ -152,45 +152,45 @@ test('はじめのご案内（英語＋クメール語・本人未登録・紹�
   // 営業ボードの表示（v7-operations）は予約Botが送る文と同じ
   const ops = load('v7-operations', ['PartnerLangOps.gs', 'IndividualPartnerOps.gs']);
   [[30, 0, false], [20, 10, true], [30, 0, true]].forEach(([r, d, sd]) => {
-    assert.equal(ops('individualGroupGreetingText_("Hiro Sato", ' + r + ', ' + d + ', individualGroupLangsOps_({}), ' + sd + ')'),
-      run('buildIndividualGroupGreeting_("Hiro Sato", ' + r + ', ' + d + ', individualGroupLangs_("SHOP-HIRO"), ' + sd + ')'));
+    assert.equal(ops('individualGroupGreetingText_("Test Partner", ' + r + ', ' + d + ', individualGroupLangsOps_({}), ' + sd + ')'),
+      run('buildIndividualGroupGreeting_("Test Partner", ' + r + ', ' + d + ', individualGroupLangs_("SHOP-HIRO"), ' + sd + ')'));
   });
 });
 
 test('チラシの説明・本人登録リンク・登録のお礼（英語＋クメール語）', () => {
   const run = loadV7();
   const L = 'individualGroupLangs_("SHOP-HIRO")';
-  const flyers = run('partnerFlyersText_("Hiro Sato", "PTN-011", ' + L + ')');
+  const flyers = run('partnerFlyersText_("Test Partner", "PTN-011", ' + L + ')');
   assert.match(flyers, /\n\n📎 ខិត្តប័ណ្ណសម្រាប់ណែនាំ \(មាន លេខ PTN-011 និង QR របស់អ្នកផ្ទាល់\)\n/);
-  assert.match(run('partnerFlyersText_("Hiro Sato", "", ' + L + ')'), /\n\n📎 ខិត្តប័ណ្ណសម្រាប់ណែនាំ \(មាន QR របស់អ្នកផ្ទាល់\)\n/);
+  assert.match(run('partnerFlyersText_("Test Partner", "", ' + L + ')'), /\n\n📎 ខិត្តប័ណ្ណសម្រាប់ណែនាំ \(មាន QR របស់អ្នកផ្ទាល់\)\n/);
   assert.match(flyers, /ការកក់ដែលធ្វើតាម QR ឬ URL យើងនឹងកត់ត្រាជាការណែនាំរបស់អ្នកដោយស្វ័យប្រវត្តិ។$/);
   const link = 'https://t.me/SAMURAI_MOTORS_BOOKING_BOT?start=self_x';
-  assert.equal(run('selfRegGroupText_("Hiro Sato", 30, ' + JSON.stringify(link) + ', ' + L + ')').split('\n\n')[1], [
-    '🔑 តំណភ្ជាប់ចុះឈ្មោះសម្រាប់ Hiro Sato',
+  assert.equal(run('selfRegGroupText_("Test Partner", 30, ' + JSON.stringify(link) + ', ' + L + ')').split('\n\n')[1], [
+    '🔑 តំណភ្ជាប់ចុះឈ្មោះសម្រាប់ Test Partner',
     link,
-    'អ្នកដំបូងគេដែលបើកតំណភ្ជាប់នេះ នឹងត្រូវបានចុះឈ្មោះជា Hiro Sato។ សូមកុំចុច បើអ្នកមិនមែនជា Hiro Sato។',
+    'អ្នកដំបូងគេដែលបើកតំណភ្ជាប់នេះ នឹងត្រូវបានចុះឈ្មោះជា Test Partner។ សូមកុំចុច បើអ្នកមិនមែនជា Test Partner។',
     'សូមបើកតំណភ្ជាប់ ហើយចុចប៊ូតុង «START» បើមានបង្ហាញ (បើមិនបង្ហាញ ក៏មិនអីទេ)។ អាចត្រូវរង់ចាំប្រហែល 1 នាទី ទើបមានសារឆ្លើយតប។',
     'បន្ទាប់ពីនោះ ការកក់របស់អ្នកផ្ទាល់ តាមប៊ូតុង «Booking» នឹងបានបញ្ចុះតម្លៃ 30%។',
     'សម្រាប់មិត្តភក្តិ សូមចែករំលែកខិត្តប័ណ្ណ ឬ URL សម្រាប់ណែនាំ មិនមែនតំណភ្ជាប់នេះទេ។'
   ].join('\n'));
-  assert.equal(run('selfRegGroupDoneText_("Hiro Sato", 30, "Hirotaka Sato", ' + L + ')').split('\n\n')[1], [
+  assert.equal(run('selfRegGroupDoneText_("Test Partner", 30, "Hirotaka Sato", ' + L + ')').split('\n\n')[1], [
     '✅ សូមអរគុណដែលបានចុះឈ្មោះ!',
-    'ការចុះឈ្មោះសម្រាប់ Hiro Sato រួចរាល់ហើយ (Telegram: Hirotaka Sato)។',
+    'ការចុះឈ្មោះសម្រាប់ Test Partner រួចរាល់ហើយ (Telegram: Hirotaka Sato)។',
     'ការកក់របស់អ្នកផ្ទាល់ តាមប៊ូតុង «Booking» នឹងបានបញ្ចុះតម្លៃ 30%។',
     'យើងរីករាយនឹងបានសហការជាមួយអ្នក!',
     '(បើមិនមែនជាអ្នកទេ សូមទាក់ទងមក SAMURAI MOTORS។)'
   ].join('\n'));
-  assert.doesNotMatch(run('selfRegGroupDoneText_("Hiro Sato", 0, "Hirotaka Sato", ' + L + ')'), /«Booking»/);
+  assert.doesNotMatch(run('selfRegGroupDoneText_("Test Partner", 0, "Hirotaka Sato", ' + L + ')'), /«Booking»/);
 });
 
 test('月報（英語＋クメール語）: 見出しは1行・文は言語ごと', () => {
   const run = load('v7-operations', ['PartnerLangOps.gs', 'IndividualPartnerOps.gs']);
-  const report = (a, owedAll) => run('buildIndividualMonthlyReport_("Hiro Sato", "2026-10", ' + JSON.stringify(a) + ', "30%", ' + owedAll +
+  const report = (a, owedAll) => run('buildIndividualMonthlyReport_("Test Partner", "2026-10", ' + JSON.stringify(a) + ', "30%", ' + owedAll +
     ', individualGroupLangsOps_({}))');
   assert.equal(report({ count: 3, sales: 63, commission: 18.9, owedToShop: 18.9 }, 23.9), [
     '📊 SAMURAI MOTORS — Monthly Report / របាយការណ៍ប្រចាំខែ (2026-10)',
     '',
-    'Hiro Sato',
+    'Test Partner',
     'Referred jobs / ចំនួនការងារដែលអ្នកបានណែនាំមក: 3',
     'Total sales / តម្លៃសេវាសរុប: 63.00$',
     'Your commission (30%) / កម្រៃជើងសារ របស់អ្នក (30%): 18.90$',

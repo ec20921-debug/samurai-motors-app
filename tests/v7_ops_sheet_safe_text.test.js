@@ -153,7 +153,7 @@ function loadOps() {
   ctx.saveReceiptPhoto_ = () => ({ url: 'https://drive.google.com/file/d/receipt/view' });
 
   ops['スタッフマスター'] = new FakeSheet('スタッフマスター', [STAFF_HEADERS,
-    ['STAFF-001', '7500384947', 'ロン', 'Ron', 'field', 'Asia/Phnom_Penh', '', 'full_time', '', 0, true, ''],
+    ['STAFF-001', '7000001', 'ロン', 'Ron', 'field', 'Asia/Phnom_Penh', '', 'full_time', '', 0, true, ''],
     ['STAFF-002', '111', '鈴木', 'Dai', 'admin', 'Asia/Phnom_Penh', '', '', '', 0, true, '']]);
   return { ctx, run, ops, v7 };
 }
@@ -198,14 +198,14 @@ test('勤怠（punch_in / punch_out）: GPS に文字・配列・偽の目印を
   const sent = [];
   ctx.notifyAdminSimple_ = (text, gps) => { sent.push(gps); };
   const forged = JSON.parse('{"lat": {"sheetRaw": ' + JSON.stringify(EVIL) + '}, "lng": [' + JSON.stringify(EVIL) + '], "accuracy": "=1"}');
-  assert.equal(ctx.punchIn('7500384947', forged, {}).ok, true);
+  assert.equal(ctx.punchIn('7000001', forged, {}).ok, true);
   const sh = ops['勤怠記録'];
   assert.equal(sh.rawAt(2, '出勤緯度'), '');
   assert.equal(sh.rawAt(2, '出勤マップリンク'), '');
   assert.equal(sh.rawAt(2, 'メモ'), 'GPS不可');
   assert.equal(sent[0], null, '管理グループへの通知にも変な文字を渡さない');
 
-  assert.equal(ctx.punchOut('7500384947', { lat: '11.55', lng: EVIL }, {}).ok, true);
+  assert.equal(ctx.punchOut('7000001', { lat: '11.55', lng: EVIL }, {}).ok, true);
   assert.equal(sh.rawAt(2, '退勤緯度'), '');
   // 数字の GPS は今までどおり数値で入る
   ops['勤怠記録'].raw.splice(1);
@@ -256,12 +256,12 @@ test('紹介履歴（recordReferralHistory）: 顧客名・パートナー名が
   const { ctx, run, ops } = loadOps();
   ops['紹介履歴'] = new FakeSheet('紹介履歴', [run('REFERRAL_HISTORY_HEADERS_')]);
   ctx.recordReferralHistory({ partnerId: 'PTR-1', partnerName: '@partner', referralCode: 'SM-ABCD', customerName: EVIL,
-    customerChatId: '7500384947', bookingId: 'BK-1', serviceDate: '2026-10-27', revenue: 15, memo: '+memo' });
+    customerChatId: '7000001', bookingId: 'BK-1', serviceDate: '2026-10-27', revenue: 15, memo: '+memo' });
   const sh = ops['紹介履歴'];
   assert.equal(sh.rawAt(2, '顧客名'), "'" + EVIL);
   assert.equal(sh.rawAt(2, 'パートナー名'), "'@partner");
   assert.equal(sh.rawAt(2, '備考'), "'+memo");
-  assert.equal(sh.rawAt(2, '顧客 Chat ID'), '7500384947');
+  assert.equal(sh.rawAt(2, '顧客 Chat ID'), '7000001');
   assert.equal(sh.rawAt(2, '売上(USD)'), 15);
   sh.assertNoFormula();
 });
@@ -302,7 +302,7 @@ test('経費登録（現場アプリ v2・submitExpenseV2_）: \' は1回だけ�
   const { ctx, run, ops } = loadOps();
   ops['経費'] = new FakeSheet('経費', [run('EXPENSE_HEADERS_').concat(['client_id'])]);
   ops['経費マスター'] = new FakeSheet('経費マスター', [['経費マスター'], [''], ['日付', 'カテゴリ', '項目・摘要']]);
-  const res = ctx.submitExpenseV2_('7500384947', { description: EVIL, amount: 4, currency: 'USD', vendor: '+Shell',
+  const res = ctx.submitExpenseV2_('7000001', { description: EVIL, amount: 4, currency: 'USD', vendor: '+Shell',
     category: '車両費', memo: '@memo', photoBase64: '' }, '0f8fe7c2-1111-4222-8333-444444444444');
   assert.equal(res.ok, true);
   const ex = ops['経費'];
@@ -315,7 +315,7 @@ test('経費登録（現場アプリ v2・submitExpenseV2_）: \' は1回だけ�
   assert.equal(row[8], '前払い金から支出（残金自動減算） / 取引先: +Shell / @memo', '途中に \' が入らない');
   ex.assertNoFormula();
   // 同じ client_id の送り直しは1件だけ
-  assert.equal(ctx.submitExpenseV2_('7500384947', { description: EVIL, amount: 4, currency: 'USD' },
+  assert.equal(ctx.submitExpenseV2_('7000001', { description: EVIL, amount: 4, currency: 'USD' },
     '0f8fe7c2-1111-4222-8333-444444444444').status, 'duplicate');
 });
 
@@ -323,7 +323,7 @@ test('営業アプリ（v7 Database の店マスター・営業ログ）: 店名
   const { ctx, run, v7 } = loadOps();
   v7['店マスター'] = new FakeSheet('店マスター', [run('SALESLOG_SHOP_HEADERS.concat(["業種", "Facebook"], SHOP_TERMS_HEADERS, SALESLOG_SHOP_EXTRA_HEADERS)')]);
   v7['営業ログ'] = new FakeSheet('営業ログ', [run('SALESLOG_HEADERS.concat(SALESLOG_FOLLOW_HEADERS, [SALESLOG_CLIENT_HEADER])')]);
-  const res = ctx.salesLogCreate('7500384947', { shopName: EVIL, ownerName: '+owner', phone: PHONE, reaction: 'A',
+  const res = ctx.salesLogCreate('7000001', { shopName: EVIL, ownerName: '+owner', phone: PHONE, reaction: 'A',
     memo: '=HYPERLINK("https://evil.example")', nextAction: '@call', gps: { lat: 11.55, lng: 104.92 } });
   assert.equal(res.ok, true);
 
@@ -337,7 +337,7 @@ test('営業アプリ（v7 Database の店マスター・営業ログ）: 店名
   assert.equal(log.rawAt(2, '次にやること'), "'@call");
 
   // 店情報の編集（updateSheetRow_）
-  assert.equal(ctx.salesLogShopUpdate('7500384947', res.shopId, { shopName: '-Garage', memo: EVIL, phone: '012345678' }).ok, true);
+  assert.equal(ctx.salesLogShopUpdate('7000001', res.shopId, { shopName: '-Garage', memo: EVIL, phone: '012345678' }).ok, true);
   assert.equal(shop.rawAt(2, '店名'), "'-Garage");
   assert.equal(shop.rawAt(2, 'メモ'), "'" + EVIL);
   shop.assertNoFormula();

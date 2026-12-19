@@ -1,5 +1,5 @@
 /**
- * IndividualPartner.gs — 個人提携（紹介者が個人の提携先）（2026-10-26・第1号 Hiro Sato さん）
+ * IndividualPartner.gs — 個人提携（紹介者が個人の提携先）（2026-10-26・第1号の紹介パートナー）
  *
  * 【目的】Daisuke「お店、車屋提携、個人提携みたいな感じがこれからも増えていく」。
  *   個人の紹介者は、車屋（店集金・ShopRouting.gs）ともレジデンス等の流入元（SourceGroupNotify.gs）とも扱いが違う:

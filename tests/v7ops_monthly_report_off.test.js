@@ -35,7 +35,7 @@ function run(toGroups, opts) {
     ensureShopLinkSheet_ = function() { return { getDataRange: function() { return { getValues: function() { return [
       ['shop_id', '店名', 'グループchat_id', '状態'],
       ['SHOP-LUXE', 'LUXE Auto', '-100', '連携済'],
-      ['SHOP-HIRO', 'Hiro Sato', '-200', '連携済'],
+      ['SHOP-HIRO', 'Test Partner', '-200', '連携済'],
       ['SHOP-PJ', 'PJ Restaurant', '-300', '連携済'],
       ['SHOP-PICASSO', 'Picasso', '-400', '連携済']
     ]; } }; } }; };
@@ -76,7 +76,7 @@ test('標準: 車屋・飲食店には送らない。個人の紹介者にはお
   const admin = log.adminSends[0];
   assert.match(admin, /グループへのレポートは停止中/);
   assert.match(admin, /⏸ LUXE Auto: 6台/);
-  assert.match(admin, /✅ 🙋 Hiro Sato（個人の紹介者）: 案内を用意しました（1件/);
+  assert.match(admin, /✅ 🙋 Test Partner（個人の紹介者）: 案内を用意しました（1件/);
   assert.match(admin, /⏸ 🍽 PJ Restaurant（飲食店）/);
   assert.doesNotMatch(admin, /❌/);
 });
@@ -92,13 +92,13 @@ test('true に戻せば従来どおり送る（レジデンス等は送らない
 test('お支払いのご案内: 払うものが無い月は送らない・同じ月に2回送らない・送れなかった時は印を付けない', () => {
   let log = run(false, { owed: {} });
   assert.deepEqual(log.groupSends, []);
-  assert.match(log.adminSends[0], /➖ 🙋 Hiro Sato/);
+  assert.match(log.adminSends[0], /➖ 🙋 Test Partner/);
   log = run(false, { props: { '2026-10SHOP-HIRO': '2026-11-01' } });
   assert.deepEqual(log.groupSends, []);
   assert.match(log.adminSends[0], /案内は手配済み/);
   log = run(false, { fail: true });
   assert.deepEqual(log.props, {});
-  assert.match(log.adminSends[0], /❌ 🙋 Hiro Sato/);
+  assert.match(log.adminSends[0], /❌ 🙋 Test Partner/);
 });
 
 test('グループがつながっていない紹介者に払うものがある時は、管理グループへ知らせる', () => {

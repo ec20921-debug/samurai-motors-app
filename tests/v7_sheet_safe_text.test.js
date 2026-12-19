@@ -139,7 +139,7 @@ function freshSheets() {
   return {
     '顧客': new FakeSheet('顧客', [['顧客ID', 'チャットID', 'ユーザー名', '氏名', '電話番号', '言語', 'トピックID',
       '登録日時', '最終連絡日時', '配信対象']]),
-    '予約': new FakeSheet('予約', [['予約ID', 'チャットID', '管理者メモ'], ['BK-20261027-001', '7500384947', '']]),
+    '予約': new FakeSheet('予約', [['予約ID', 'チャットID', '管理者メモ'], ['BK-20261027-001', '7000001', '']]),
     'チャット履歴': new FakeSheet('チャット履歴', [['日時', '方向', 'チャットID', 'トピックID', 'メッセージ種別', '内容', '管理者ID']]),
     'ファネルログ': new FakeSheet('ファネルログ', [['タイムスタンプ', 'チャットID', 'イベント', 'ソース', '予約ID', 'メタデータ(JSON)']]),
     'Bot連携': new FakeSheet('Bot連携', [['shop_id', '店名', 'ワンタイムコード', '状態', 'グループchat_id', 'グループ名', '紐付け日時'],
@@ -176,13 +176,13 @@ test('sheetSafeText_ / sheetSafeValue_: 先頭が = + - @ の文字列だけ \' 
 test('顧客タブ: Telegram の氏名が =IMPORTDATA("x") でも \' 付きの文字列で入る（getOrCreateTopic → buildDisplayName）', () => {
   const sheets = freshSheets();
   const { ctx } = loadV7(sheets);
-  const res = ctx.getOrCreateTopic({ chatId: '7500384947', firstName: '=IMPORTDATA("x")', lastName: '', username: 'evil' });
+  const res = ctx.getOrCreateTopic({ chatId: '7000001', firstName: '=IMPORTDATA("x")', lastName: '', username: 'evil' });
   assert.equal(res.threadId, 42);
   const cust = sheets['顧客'];
   assert.equal(cust.rawAt(2, '氏名'), '\'=IMPORTDATA("x")');
   assert.equal(cellValue(cust.rawAt(2, '氏名')), '=IMPORTDATA("x")', '画面には元の名前がそのまま出る');
   assert.equal(cust.rawAt(2, 'ユーザー名'), 'evil');
-  assert.equal(cust.rawAt(2, 'チャットID'), '7500384947');
+  assert.equal(cust.rawAt(2, 'チャットID'), '7000001');
   assert.equal(cust.rawAt(2, 'トピックID'), 42, '数値はそのまま');
   assert.ok(isDate(cust.rawAt(2, '登録日時')), '日付はそのまま');
   assert.equal(cust.rawAt(2, '配信対象'), true, '真偽はそのまま');
@@ -218,17 +218,17 @@ test('Bot連携タブ: グループ名が =IMPORTXML(...) でも \' 付き、グ
 test('チャット履歴タブ: お客様のメッセージ本文が数式でも \' 付き', () => {
   const sheets = freshSheets();
   const { ctx } = loadV7(sheets);
-  ctx.logChat({ direction: '顧客→管理', chatId: '7500384947', threadId: 42, messageType: 'テキスト', content: EVIL });
+  ctx.logChat({ direction: '顧客→管理', chatId: '7000001', threadId: 42, messageType: 'テキスト', content: EVIL });
   const log = sheets['チャット履歴'];
   assert.equal(log.rawAt(2, '内容'), "'" + EVIL);
-  assert.equal(log.rawAt(2, 'チャットID'), '7500384947');
+  assert.equal(log.rawAt(2, 'チャットID'), '7000001');
 });
 
 test('読み戻した氏名を別のセルに書き直しても数式にならない（readRow → updateRow）', () => {
   const sheets = freshSheets();
   const { ctx, run } = loadV7(sheets);
-  ctx.getOrCreateTopic({ chatId: '7500384947', firstName: EVIL, lastName: '', username: '' });
-  const back = ctx.findCustomerRow('7500384947').data['氏名'];
+  ctx.getOrCreateTopic({ chatId: '7000001', firstName: EVIL, lastName: '', username: '' });
+  const back = ctx.findCustomerRow('7000001').data['氏名'];
   assert.equal(back, EVIL, '読み戻すと \' は外れている');
   ctx.updateRow(run('SHEET_NAMES.BOOKINGS'), 2, { '管理者メモ': back });
   assert.equal(sheets['予約'].rawAt(2, '管理者メモ'), "'" + EVIL);
