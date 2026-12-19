@@ -279,7 +279,7 @@ function individualUnpaidRows_(shopId, ymLabel) {
     const day = (d instanceof Date) ? Utilities.formatDate(d, 'Asia/Phnom_Penh', 'yyyy-MM-dd') : String(d || '').slice(0, 10).replace(/\//g, '-');
     if (!/^\d{4}-\d{2}/.test(day) || day.slice(0, 7) > ymLabel) return;
     const commission = Number(o['コミッション額(USD)']) || 0;
-    if (!(commission > 0)) return;
+    if (!commission) return;   // 返金などのマイナス行も合計に入れる（individualOwedUpTo_ と同じ）
     // 施工内容は「WASH + GLASS_3,HEADLIGHT」の形
     const services = String(o['施工内容'] || '').split(/,| \+ /).map(function(s) { return s.trim().replace(/_/g, ' '); }).filter(String).join(' + ');
     out.push({ day: day, services: services, commission: commission });
