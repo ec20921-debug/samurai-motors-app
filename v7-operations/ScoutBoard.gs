@@ -7,6 +7,8 @@
  * - 別ファイル（スクリプトプロパティ SCOUT_BOARD_SPREADSHEET_ID）。v7 Database は読むだけで、書き込まない
  * - 1時間に1回、全部書き直す（夜 22時〜朝 6時 プノンペン時間は止める）。数式は使わず値だけ
  *   → Excel でダウンロードしてもそのまま読める・並べ替えられる
+ *   2026-12-19〜: 毎時の更新では、書く中身が前と同じタブは消さない・書かない（scoutBoardWriteTab_）。
+ *     同じでも6時間に1回は書き直す（手で壊れたタブを元に戻す）。「📅 今日」の最終更新の時刻は毎時新しくする
  * - アプリ（ミニアプリ・GAS の受付）とは別の入口。ここで失敗してもアプリには影響しない
  * - タブ: 📅 今日 / 🏪 お店一覧 / 📝 最近の記録 / 📈 週ごと
  *
@@ -26,6 +28,11 @@ const SCOUT_BOARD_TABS = { today: '📅 今日', shops: '🏪 お店一覧', rec
 const SCOUT_BOARD_RECENT_DAYS = 30;
 const SCOUT_BOARD_WEEKS = 8;
 const SCOUT_BOARD_HEAD_BG = '#fbeec9';
+// 2026-12-19: 書く中身が同じタブを飛ばすための指紋（CacheService・タブごと）。Script Properties は増やさない
+// 列の幅・色・固定など「値ではない見た目」を変えた時は SCOUT_BOARD_FP_VERSION を上げる（上げ忘れても6時間以内に書き直る）
+const SCOUT_BOARD_FP_VERSION = '2026-12-19';
+const SCOUT_BOARD_FP_TTL_SEC = 6 * 60 * 60;   // 同じ中身でも、これだけたったら書き直す（朝6時の最初の回は必ず全部書く）
+let _scoutBoardSkipSame_ = false;            // true の間だけ「同じなら書かない」。毎時の更新（scoutBoardTick）だけが立てる
 
 /** 初回セットアップ（GAS エディタから1回だけ実行） */
 function scoutBoardSetup() {
@@ -59,13 +66,23 @@ function scoutBoardTick() {
   if (hour >= 22 || hour < 6) return;
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return;
-  try { scoutBoardRefresh(); }
+  try { scoutBoardRefresh(true); }
   catch (e) { Logger.log('⚠️ scoutBoardTick: ' + e); }
   finally { lock.releaseLock(); }
 }
 
-/** 今すぐ書き直す（GAS エディタからも実行できる） */
-function scoutBoardRefresh() {
+/**
+ * 今すぐ書き直す（GAS エディタからも実行できる）
+ * @param {boolean} [onlyChanged] true = 中身が前と同じタブは書かない（毎時の更新）。
+ *   エディタから実行した時・scoutBoardSetup は引数なし＝今までどおり全部書き直す（2026-12-19）
+ */
+function scoutBoardRefresh(onlyChanged) {
+  _scoutBoardSkipSame_ = onlyChanged === true;
+  try { scoutBoardRefreshAll_(); }
+  finally { _scoutBoardSkipSame_ = false; }
+}
+
+function scoutBoardRefreshAll_() {
   const id = PropertiesService.getScriptProperties().getProperty(SCOUT_BOARD_PROP);
   if (!id) { Logger.log('⚠️ 営業ボード未作成（scoutBoardSetup を実行してください）'); return; }
   const board = SpreadsheetApp.openById(id);
@@ -141,6 +158,43 @@ function scoutBoardSheet_(board, key) {
 }
 
 /**
+ * タブを1つ書く。毎時の更新では、書く中身が前と同じなら消さない・書かない（2026-12-19・毎時9つのタブを消して書き直していた）
+ *   - content = そのタブに書く値のすべて（見出し・行・説明の文）。JSON にして指紋を作り、CacheService にタブごとに持つ
+ *   - 指紋は書けたあとに残す（途中で失敗したタブは、次の回にまた書く）。6時間で消える＝同じ中身でもその時は書き直す
+ *   - タブが無い・空になっている時は、指紋が同じでも書く（人が消した時にすぐ戻す）
+ *   - CacheService が使えない時は毎回書く（前と同じ動き）
+ * @param {function(Sheet)} write 消したあとのシートに書く関数（今までの書き方そのまま）
+ * @param {function(Sheet)} [onSame] 同じで飛ばした時にだけ呼ぶ（「📅 今日」の最終更新の時刻）
+ * @return {boolean} 書いたら true
+ */
+function scoutBoardWriteTab_(board, key, content, write, onSame) {
+  let cache = null, ck = '', fp = '';
+  try {
+    fp = SCOUT_BOARD_FP_VERSION + ':' + Utilities.base64EncodeWebSafe(
+      Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, JSON.stringify(content), Utilities.Charset.UTF_8));
+    cache = CacheService.getScriptCache();
+    ck = 'scout_board_fp_' + board.getId() + '_' + key;
+    if (_scoutBoardSkipSame_ && cache.get(ck) === fp) {
+      const cur = board.getSheetByName(SCOUT_BOARD_TABS[key]);
+      if (cur && cur.getLastRow() > 0) {
+        if (onSame) onSame(cur);
+        return false;
+      }
+    }
+    cache.remove(ck);   // これから書く。途中で失敗した時に「同じ」と見なさない
+  } catch (e) {
+    Logger.log('⚠️ 営業ボード 指紋（毎回書く側で続行）: ' + e);
+    cache = null;
+  }
+  write(scoutBoardSheet_(board, key));
+  if (cache) {
+    try { cache.put(ck, fp, SCOUT_BOARD_FP_TTL_SEC); }
+    catch (e) { Logger.log('⚠️ 営業ボード 指紋の保存: ' + e); }
+  }
+  return true;
+}
+
+/**
  * 表を書く: 見出し1行＋データ。見出しは太字・色・固定、絞り込み（Excel のオートフィルタにもなる）
  * 値は v7 のシート（Bot連携の「グループ名」など）から読み戻したもの＝' が外れているので、全セルを safeCellValue_
  * （SheetHelpers.gs）に通し、=IMPORTXML(...) のような文字列がこのボードで数式として動かないようにする（2026-10-27）
@@ -163,7 +217,6 @@ function scoutBoardMap_(s) {
 }
 
 function scoutBoardWriteToday_(board, d, stamp) {
-  const sh = scoutBoardSheet_(board, 'today');
   const t = d.today;
   const due = d.shops.filter(function(s) { return s.nextDue && s.nextDue <= t; })
     .sort(function(a, b) { return a.nextDue.localeCompare(b.nextDue); });
@@ -176,24 +229,26 @@ function scoutBoardWriteToday_(board, d, stamp) {
     ['未訪問の見込み (Not visited yet)', d.shops.filter(function(s) { return s.status === SALESLOG_UNVISITED; }).length],
     ['提携済 (Partners)', d.shops.filter(function(s) { return s.status === '提携済'; }).length]
   ];
-  sh.getRange(1, 1, 2, 1).setValues([['SAMURAI SCOUT 営業ボード'], ['最終更新 ' + stamp + '（1時間ごとに自動更新。直すのはアプリで。このファイルは見るだけ）']]);
+  const stampLine = '最終更新 ' + stamp + '（1時間ごとに自動更新。直すのはアプリで。このファイルは見るだけ）';
+  const headers = ['期日 (Due)', '店名 (Shop)', '次にやること (Next)', '前回の反応 (Reaction)', '前回メモ (Last note)', '電話 (Phone)', '状態 (Status)', '地図 (Map)'];
+  const rows = due.map(function(s) {
+    return [s.nextDue, s.shopName, s.nextAction || '', s.lastReaction || '', s.lastMemo || '', s.phone || '', s.status || '', scoutBoardMap_(s)];
+  });
+  // 最終更新の時刻は指紋に入れない（入れると毎時必ず違う）。中身が同じ時は、時刻の1セルだけ書き直す
+  scoutBoardWriteTab_(board, 'today', [counts, headers, rows], function(sh) {
+  sh.getRange(1, 1, 2, 1).setValues([['SAMURAI SCOUT 営業ボード'], [stampLine]]);
   sh.getRange(1, 1).setFontSize(16).setFontWeight('bold');
   sh.getRange(2, 1).setFontColor('#6f6859');
   sh.getRange(4, 1, counts.length, 2).setValues(counts);
   sh.getRange(4, 2, counts.length, 1).setFontWeight('bold').setHorizontalAlignment('left');
   const r0 = 5 + counts.length;
   sh.getRange(r0, 1).setValue('⏰ 今日やるフォロー（期限切れが上） / Follow-ups due').setFontWeight('bold').setFontSize(13);
-  const rows = due.map(function(s) {
-    return [s.nextDue, s.shopName, s.nextAction || '', s.lastReaction || '', s.lastMemo || '', s.phone || '', s.status || '', scoutBoardMap_(s)];
-  });
-  scoutBoardTable_(sh, r0 + 1,
-    ['期日 (Due)', '店名 (Shop)', '次にやること (Next)', '前回の反応 (Reaction)', '前回メモ (Last note)', '電話 (Phone)', '状態 (Status)', '地図 (Map)'],
-    rows, [230, 200, 200, 110, 320, 120, 90, 200], [3, 5]);
+  scoutBoardTable_(sh, r0 + 1, headers, rows, [230, 200, 200, 110, 320, 120, 90, 200], [3, 5]);
   sh.setFrozenRows(2);
+  }, function(sh) { sh.getRange(2, 1).setValue(stampLine); });
 }
 
 function scoutBoardWriteShops_(board, d) {
-  const sh = scoutBoardSheet_(board, 'shops');
   const rank = function(s) { return s.status === SALESLOG_UNVISITED ? 2 : (s.nextDue ? 0 : 1); };
   const list = d.shops.slice().sort(function(a, b) {
     return rank(a) - rank(b) || String(a.nextDue || '').localeCompare(String(b.nextDue || '')) ||
@@ -204,18 +259,19 @@ function scoutBoardWriteShops_(board, d) {
             s.visitCount || 0, s.lastVisit || '', s.nextAction || '', s.nextDue || '', s.lastMemo || '',
             (s.shopTypes || []).join('・'), s.phone || '', s.tier || '', s.address || '', scoutBoardMap_(s), s.shopId];
   });
-  const n = scoutBoardTable_(sh, 1,
-    ['店名 (Shop)', '状態 (Status)', '最新の反応 (Reaction)', '見込み (Potential)', '紹介料見込み $/月 (Est. commission)',
+  const headers = ['店名 (Shop)', '状態 (Status)', '最新の反応 (Reaction)', '見込み (Potential)', '紹介料見込み $/月 (Est. commission)',
      '訪問回数 (Visits)', '最終訪問日 (Last visit)', '次にやること (Next)', '期日 (Due)', '前回メモ (Last note)',
-     '業種 (Type)', '電話 (Phone)', 'Tier', '住所 (Address)', '地図 (Map)', 'shop_id'],
+     '業種 (Type)', '電話 (Phone)', 'Tier', '住所 (Address)', '地図 (Map)', 'shop_id'];
+  scoutBoardWriteTab_(board, 'shops', [headers, rows], function(sh) {
+  const n = scoutBoardTable_(sh, 1, headers,
     rows, [200, 80, 90, 80, 110, 70, 100, 200, 100, 320, 130, 120, 50, 200, 200, 150], [8, 10]);
   sh.setFrozenRows(1);
   sh.setFrozenColumns(1);
   sh.getRange(1, 1, n, 16).createFilter();
+  });
 }
 
 function scoutBoardWriteRecent_(board, d) {
-  const sh = scoutBoardSheet_(board, 'recent');
   const from = Utilities.formatDate(new Date(Date.now() - SCOUT_BOARD_RECENT_DAYS * 86400000), SCOUT_BOARD_TZ, 'yyyy-MM-dd');
   const name = function(id, fallback) { return d.shopById[id] ? d.shopById[id].shopName : (fallback || id); };
   const rows = [];
@@ -237,14 +293,16 @@ function scoutBoardWriteRecent_(board, d) {
                '紹介料 ' + h.mine + '$/月（' + h.mode + '）' + (h.potential ? ' ・見込み ' + h.potential : '')]);
   });
   rows.sort(function(a, b) { return String(b[0]).localeCompare(String(a[0])); });
-  const n = scoutBoardTable_(sh, 1, ['日時 (Date)', '種類 (Type)', '店名 (Shop)', '記録者 (By)', '内容 (Detail)'],
+  const headers = ['日時 (Date)', '種類 (Type)', '店名 (Shop)', '記録者 (By)', '内容 (Detail)'];
+  scoutBoardWriteTab_(board, 'recent', [headers, rows], function(sh) {
+  const n = scoutBoardTable_(sh, 1, headers,
     rows, [130, 110, 200, 90, 480], [5]);
   sh.setFrozenRows(1);
   sh.getRange(1, 1, n, 5).createFilter();
+  });
 }
 
 function scoutBoardWriteWeekly_(board, d) {
-  const sh = scoutBoardSheet_(board, 'weekly');
   // 週は月曜はじまり（プノンペン時間）
   const today = new Date(d.today + 'T00:00:00Z');
   const dow = (today.getUTCDay() + 6) % 7;
@@ -263,10 +321,14 @@ function scoutBoardWriteWeekly_(board, d) {
   d.notes.forEach(function(n) { put(n.datetime, function(w) { w.notes++; }); });
   d.hearings.forEach(function(h) { put(h.datetime, function(w) { w.calcs++; }); });
   const rows = weeks.map(function(w) { return [w.from, w.visits, w.newShops, w.a, w.b, w.notes, w.calcs]; });
-  sh.getRange(1, 1).setValue('📈 週ごとの数字（月曜はじまり・新しい週が上） / Weekly numbers').setFontWeight('bold').setFontSize(13);
-  scoutBoardTable_(sh, 2, ['週のはじめ (Week of)', '訪問 (Visits)', '初めて訪問した店 (New shops)', '反応A デモ決定', '反応B 興味あり',
-                           'メモ (Notes)', '計算 (Calcs)'], rows, [130, 90, 150, 110, 110, 90, 90], []);
+  const title = '📈 週ごとの数字（月曜はじまり・新しい週が上） / Weekly numbers';
+  const headers = ['週のはじめ (Week of)', '訪問 (Visits)', '初めて訪問した店 (New shops)', '反応A デモ決定', '反応B 興味あり',
+                           'メモ (Notes)', '計算 (Calcs)'];
+  scoutBoardWriteTab_(board, 'weekly', [title, headers, rows], function(sh) {
+  sh.getRange(1, 1).setValue(title).setFontWeight('bold').setFontSize(13);
+  scoutBoardTable_(sh, 2, headers, rows, [130, 90, 150, 110, 110, 90, 90], []);
   sh.setFrozenRows(2);
+  });
 }
 
 // ====== ホーム画面用リンク（GAS エディタから実行・管理者だけが使える場所） ======

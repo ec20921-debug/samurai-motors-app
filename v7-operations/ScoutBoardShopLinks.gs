@@ -66,7 +66,6 @@ function scoutLinksShopLangLabel_(shop) {
 }
 
 function scoutBoardWriteShopLinks_(board, d) {
-  const sh = scoutBoardSheet_(board, SCOUT_LINKS_TAB_KEY);
   const items = scoutLinksRows_();
   const rows = items.map(function(o) { return o.cells; });
   // 提携の種類ごとのタブ（2026-10-27）。失敗しても全体のタブには影響させない
@@ -85,12 +84,6 @@ function scoutBoardWriteShopLinks_(board, d) {
     ['🌐 車屋のグループへの通知の言語は、v7 Database「店マスター」の「' + PARTNER_GROUP_LANG_COL + '」列で店ごとに変えられる（プルダウン・並べた順に出す・空欄＝クメール語＋英語・最大5分で反映。あいさつ文は連携の1回だけなので ⑤ の前に決める）。レジデンス等は英語で固定・個人提携は空欄＝英語＋クメール語（同じ列で日本語にも） / Group language per shop: 店マスター'],
     ['📑 相手の種類ごとの一覧は「🚗 車屋提携」「🍽 飲食店提携」「🏠 レジデンス提携」「🏢 商業施設提携」「🙋 個人提携」タブ（2026-10-29〜。分類は店マスター「' + BOARD_CATEGORY_COL + '」・空欄は自動）。型の違い・選び方は「📘 提携の型」タブ / Per-type tabs & partner types']
   ];
-  sh.getRange(1, 1, steps.length, 1).setValues(steps);
-  sh.getRange(1, 1).setFontSize(14).setFontWeight('bold');
-  sh.getRange(2, 1).setFontWeight('bold');
-  sh.getRange(6, 1).setFontWeight('bold');
-  sh.getRange(steps.length - 2, 1).setFontColor('#b3261e');   // ⚠️ コードの行（2026-10-27 に種類ごとのタブの行を足したので末尾から3行目）
-
   const r0 = steps.length + 2;
   // スマホで開いた時に「店名 → QRのURL → 連携 → 送る文」が横スクロールなしで見える順（2026-10-22）。
   // あいさつ文（長い・全店同じ形）は右端へ。1行の高さを揃えるため折り返さない
@@ -100,6 +93,14 @@ function scoutBoardWriteShopLinks_(board, d) {
     'QRを読んだ人 (Scanned)', '予約画面を開いた人 (Opened)', '予約 (Bookings)',
     '施工完了 (Done)', '売上 USD（お店の車も含む）(Sales)', '店の取り分 USD (Shop share)', 'SAMURAI USD', '取り分の率 (Rate %)',
     '実際のグループ名 (Actual group)', '連携日時 (Linked at)', 'あいさつ文 (Greeting)', 'shop_id'];
+  // 2026-12-19: 書く中身（説明の文・見出し・行）が前と同じなら、毎時の更新では消さない・書かない（ScoutBoard.gs scoutBoardWriteTab_）
+  scoutBoardWriteTab_(board, SCOUT_LINKS_TAB_KEY, [steps, headers, rows], function(sh) {
+  sh.getRange(1, 1, steps.length, 1).setValues(steps);
+  sh.getRange(1, 1).setFontSize(14).setFontWeight('bold');
+  sh.getRange(2, 1).setFontWeight('bold');
+  sh.getRange(6, 1).setFontWeight('bold');
+  sh.getRange(steps.length - 2, 1).setFontColor('#b3261e');   // ⚠️ コードの行（2026-10-27 に種類ごとのタブの行を足したので末尾から3行目）
+
   const n = scoutBoardTable_(sh, r0, headers, rows,
     [36, 160, 260, 90, 140, 240, 260, 230, 80, 100, 80, 90, 70, 70, 80, 90, 80, 70, 200, 130, 360, 220], []);
   if (rows.length) {
@@ -109,6 +110,7 @@ function scoutBoardWriteShopLinks_(board, d) {
   sh.setFrozenRows(r0);
   sh.setFrozenColumns(2);
   if (rows.length) sh.getRange(r0, 1, n, headers.length).createFilter();
+  });
 }
 
 /** 表の行を作る（v7 Database の 店マスター・Bot連携・ファネルログ・予約 を読むだけ） */
@@ -405,7 +407,8 @@ function scoutLinksWriteKindTabs_(board, items) {
 
 /** 種類ごとのタブを1つ書く（見出しの説明＋表） */
 function scoutLinksWriteKindTab_(board, key, notes, headers, rows, widths) {
-  const sh = scoutBoardSheet_(board, key);
+  // 2026-12-19: 中身が前と同じなら、毎時の更新では消さない・書かない（ScoutBoard.gs scoutBoardWriteTab_）
+  scoutBoardWriteTab_(board, key, [notes, headers, rows, widths], function(sh) {
   sh.getRange(1, 1, notes.length, 1).setValues(notes.map(function(t) { return [t]; }));
   sh.getRange(1, 1).setFontSize(14).setFontWeight('bold');
   const r0 = notes.length + 2;
@@ -417,6 +420,7 @@ function scoutLinksWriteKindTab_(board, key, notes, headers, rows, widths) {
   }
   sh.setFrozenRows(r0);
   sh.setFrozenColumns(2);
+  });
 }
 
 /** ファネルログ: 店QRの読み取り（bot_start / shop:<id>）と予約画面を開いたお客様 */
