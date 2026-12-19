@@ -30,7 +30,7 @@
 
 1. `setupShopProvisioning()` を実行
    → フォームが自動作成され、ログに **入力URL** が出る → 管理グループにピン留め
-2. Script Properties に予約Botトークンを登録（月次レポート送信用）:
+2. **個人の紹介者への「お支払いのご案内」には、業務Bot への鍵の登録は要らない**（2026-12-19〜。業務Bot が v7 Database「グループへの送信待ち」に文を置き、予約Bot が1時間以内に送る＝`GroupOutboxOps.gs`・`v7/GroupOutbox.gs`）。下の鍵は、止めている車屋・飲食店の月次レポートを再開する時だけ要る。プロパティが50個を超えていて画面からは足せないので、再開する時も送信待ちの仕組みに乗せるのがよい:
    - キー: `BOT_TOKEN_BOOKING` ／ 値: 予約Botのトークン（v7側と同じもの）
    - ⚠️ トークンはチャット・シート・コードに書かない。Script Properties 直接入力のみ
 3. （Bot名が既定と違う場合）Script Properties `SHOP_BOOKING_BOT_USERNAME` を設定

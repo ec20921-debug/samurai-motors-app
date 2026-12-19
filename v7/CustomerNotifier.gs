@@ -191,6 +191,12 @@ function send24HoursFeedback() {
   } catch (e) {
     Logger.log('⚠️ sendPendingReferralThanks (相乗り) 失敗: ' + e);
   }
+  // ── 業務Bot が置いた、個人の紹介者のグループへの案内（毎月1日の紹介料のお支払い・2026-12-19・相乗り実行）──
+  try {
+    if (typeof sendGroupOutbox_ === 'function') sendGroupOutbox_();
+  } catch (e) {
+    Logger.log('⚠️ sendGroupOutbox_ (相乗り) 失敗: ' + e);
+  }
 }
 
 function send24HoursFeedbackCore_() {

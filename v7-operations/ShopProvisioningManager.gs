@@ -17,7 +17,7 @@
  *   - コミッション台帳（勤務用GSS）: 月次レポートの集計元（既存 CommissionManager と同一シート）
  *
  * 【セキュリティ】トークンはコード・シートに書かない（GAS_PATTERNS #3）。
- *   月次レポート送信用の BOT_TOKEN_BOOKING は本プロジェクトの Script Properties に登録する（手順書参照）。
+ *   BOT_TOKEN_BOOKING は、止めている車屋・飲食店の月次レポートにだけ使う。個人の紹介者への案内は予約Bot が送る（GroupOutboxOps.gs・2026-12-19）。
  */
 
 // ====== 定数 ======
@@ -429,7 +429,7 @@ function sendShopMonthlyReportsCore_(opt) {
       }
       var owedAll = indivOwed[shopId] || 0;
       if (INDIVIDUAL_PAYOUT_NOTICE_TO_GROUPS && indivPartners[shopId].kind === 'individual') {
-        adminLines.push(sendIndividualPayoutNotice_(props.bookingBotToken, groupChatId, shopId, shopName, ymLabel, owedAll, indivLangsByShop[shopId]));
+        adminLines.push(sendIndividualPayoutNotice_(shopId, shopName, ymLabel, owedAll, indivLangsByShop[shopId]));
         return;
       }
       var okIndiv = toGroups && sendViaBookingBot_(props.bookingBotToken, groupChatId,
@@ -473,21 +473,21 @@ function sendShopMonthlyReportsCore_(opt) {
 }
 
 /**
- * 個人の紹介者1人へ、お支払いのご案内を送る（2026-12-19）。払うものが無い月は送らない・同じ月に2回送らない
+ * 個人の紹介者1人へのお支払いのご案内を、予約Bot の送信待ちに入れる（2026-12-19・GroupOutboxOps.gs。業務Bot に予約Bot の鍵は要らない）。払うものが無い月は送らない・同じ月に2回送らない
  * @return {string} 管理グループのまとめに出す1行
  */
-function sendIndividualPayoutNotice_(token, groupChatId, shopId, shopName, ymLabel, owedAll, langs) {
+function sendIndividualPayoutNotice_(shopId, shopName, ymLabel, owedAll, langs) {
   var head = '🙋 ' + shopName + '（個人の紹介者）: ';
   if (!(owedAll > 0)) return '➖ ' + head + 'お支払いする紹介料はありません（グループには送っていません）';
   var key = individualPayoutSentKey_(shopId, ymLabel);
   var sp = PropertiesService.getScriptProperties();
   var sum = '紹介料 ' + owedAll.toFixed(2) + '$ を10日までに ABA で支払い';
-  if (sp.getProperty(key)) return 'ℹ️ ' + head + '案内は送信済み。' + sum;
+  if (sp.getProperty(key)) return 'ℹ️ ' + head + '案内は手配済み。' + sum;
   var rows = individualUnpaidRows_(shopId, ymLabel);
-  var ok = rows.length > 0 && sendViaBookingBot_(token, groupChatId, buildIndividualPayoutNotice_(shopName, rows, langs));
-  if (!ok) return '❌ ' + head + '案内を送れませんでした（グループに届いていないか確かめてから sendIndividualPartnerReportsNow を手で実行）。' + sum;
+  var ok = rows.length > 0 && queueGroupNotice_(key, shopId, shopName, buildIndividualPayoutNotice_(shopName, rows, langs));
+  if (!ok) return '❌ ' + head + '案内を用意できませんでした（原因を直して sendIndividualPartnerReportsNow を手で実行）。' + sum;
   sp.setProperty(key, formatOpsDateTime_(new Date()));
-  return '✅ ' + head + '案内を送りました（' + rows.length + '件・ABA の QR をお願いしました）。' + sum + ' → 払ったらコミッション台帳を「支払済み」に';
+  return '✅ ' + head + '案内を用意しました（' + rows.length + '件）。1時間以内に予約Bot がグループへ送り、ABA の QR をお願いします。' + sum + ' → 払ったらコミッション台帳を「支払済み」に';
 }
 
 /**
@@ -614,19 +614,18 @@ function maybeRunMonthlyPartnerReports_(now) {
   return true;
 }
 
-/** 案内を送る予約Botの鍵が業務Bot側にあるか、月に1回だけ先に確かめる（有る・無いだけを見る。無ければ管理グループへ・2026-12-19） */
+/** 案内の送信待ちに書けるかを、月に1回だけ先に確かめる（無ければタブも作る。書けなければ管理グループへ・2026-12-19） */
 function precheckPartnerMonthly_(now) {
   var sp = PropertiesService.getScriptProperties();
   var ym = Utilities.formatDate(now, 'Asia/Tokyo', 'yyyy-MM');
-  if (sp.getProperty('PARTNER_MONTHLY_PRECHECK') === ym) return;
-  sp.setProperty('PARTNER_MONTHLY_PRECHECK', ym);
-  if (getShopProvProps_().bookingBotToken) { Logger.log('✅ 提携先の月次: 予約Botの鍵あり'); return; }
-  Logger.log('⚠️ 提携先の月次: 予約Botの鍵が業務Bot側にありません');
+  if (sp.getProperty('PARTNER_MONTHLY_PRECHECK_OUTBOX') === ym) return;
+  sp.setProperty('PARTNER_MONTHLY_PRECHECK_OUTBOX', ym);
   try {
-    sendMessage(BOT_TYPE.INTERNAL, getConfig().adminGroupId, '⚠️ 毎月1日の「紹介料のお支払いのご案内」を送るための予約Botの鍵が、業務Bot側に入っていません。\n' +
-      '→ 業務Botのスクリプト プロパティ BOT_TOKEN_BOOKING に、予約Botと同じ鍵を入れてください（Daisuke・鍵はチャットに書かない）', {});
-  } catch (err) {
-    Logger.log('⚠️ 鍵の点検の通知に失敗: ' + err);
+    groupOutboxSheet_();
+    Logger.log('✅ 提携先の月次: 予約Bot への送信待ちのタブあり');
+  } catch (e) {
+    Logger.log('⚠️ 提携先の月次: 送信待ちのタブを使えません ' + e);
+    sendMessage(BOT_TYPE.INTERNAL, getConfig().adminGroupId, '⚠️ 毎月1日の「紹介料のお支払いのご案内」の送信待ちのタブを使えません: ' + e, {});
   }
 }
 

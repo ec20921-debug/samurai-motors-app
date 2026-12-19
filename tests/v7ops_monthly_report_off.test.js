@@ -17,7 +17,7 @@ const ROOT = path.join(__dirname, '..');
 
 function run(toGroups, opts) {
   opts = opts || {};
-  const log = { props: opts.props || {}, texts: [], groupSends: [], adminSends: [], synced: 0, settled: [] };
+  const log = { props: opts.props || {}, texts: [], queued: [], groupSends: [], adminSends: [], synced: 0, settled: [] };
   const ctx = { console, Logger: { log: () => {} } };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'v7-operations', 'ShopProvisioningManager.gs'), 'utf8'), ctx, { filename: 'ShopProvisioningManager.gs' });
@@ -54,6 +54,7 @@ function run(toGroups, opts) {
     individualPayoutSentKey_ = function(id, ym) { return ym + id; };
     individualUnpaidRows_ = function() { return [{ day: '2026-10-05', services: 'WASH', commission: 3.15 }]; };
     buildIndividualPayoutNotice_ = function() { return 'payout notice'; };
+    queueGroupNotice_ = function(key, shopId, shopName, text) { __log.queued.push(shopId); __log.texts.push(text); return ${opts.fail ? 'false' : 'true'}; };
     sendViaBookingBot_ = function(token, chatId, text) { __log.groupSends.push(chatId); __log.texts.push(text); return ${opts.fail ? 'false' : 'true'}; };
     getConfig = function() { return { adminGroupId: 'admin', adminPartnerThreadId: '' }; };
     sendMessage = function(bot, chatId, text) { __log.adminSends.push(text); };
@@ -66,7 +67,8 @@ test('標準: 車屋・飲食店には送らない。個人の紹介者にはお
   assert.equal(vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'v7-operations', 'ShopProvisioningManager.gs'), 'utf8') + ';PARTNER_MONTHLY_REPORT_TO_GROUPS',
     { Logger: { log: () => {} } }), false);
   const log = run(false);
-  assert.deepEqual(log.groupSends, ['-200']);
+  assert.deepEqual(log.groupSends, []);   // 業務Bot からは直接送らない
+  assert.deepEqual(log.queued, ['SHOP-HIRO']);
   assert.deepEqual(log.texts, ['payout notice']);
   assert.equal(log.synced, 1);
   assert.deepEqual(log.settled, ['2026-10']);
@@ -74,14 +76,15 @@ test('標準: 車屋・飲食店には送らない。個人の紹介者にはお
   const admin = log.adminSends[0];
   assert.match(admin, /グループへのレポートは停止中/);
   assert.match(admin, /⏸ LUXE Auto: 6台/);
-  assert.match(admin, /✅ 🙋 Hiro Sato（個人の紹介者）: 案内を送りました（1件/);
+  assert.match(admin, /✅ 🙋 Hiro Sato（個人の紹介者）: 案内を用意しました（1件/);
   assert.match(admin, /⏸ 🍽 PJ Restaurant（飲食店）/);
   assert.doesNotMatch(admin, /❌/);
 });
 
 test('true に戻せば従来どおり送る（レジデンス等は送らない）', () => {
   const log = run(true);
-  assert.deepEqual(log.groupSends.sort(), ['-100', '-200', '-300']);
+  assert.deepEqual(log.groupSends.sort(), ['-100', '-300']);
+  assert.deepEqual(log.queued, ['SHOP-HIRO']);
   assert.match(log.adminSends[0], /送信結果/);
   assert.match(log.adminSends[0], /✅ LUXE Auto/);
 });
@@ -92,7 +95,7 @@ test('お支払いのご案内: 払うものが無い月は送らない・同じ
   assert.match(log.adminSends[0], /➖ 🙋 Hiro Sato/);
   log = run(false, { props: { '2026-10SHOP-HIRO': '2026-11-01' } });
   assert.deepEqual(log.groupSends, []);
-  assert.match(log.adminSends[0], /案内は送信済み/);
+  assert.match(log.adminSends[0], /案内は手配済み/);
   log = run(false, { fail: true });
   assert.deepEqual(log.props, {});
   assert.match(log.adminSends[0], /❌ 🙋 Hiro Sato/);
@@ -116,9 +119,9 @@ test('毎月の自動実行（毎時処理から）: 1〜5日の日本時間10�
   ctx.sendShopMonthlyReports = () => { runs++; if (fail) throw new Error('テスト'); };
   const at0 = new Date('2026-12-19T12:00:00+09:00');
   ctx.maybeRunMonthlyPartnerReports_(at0); ctx.maybeRunMonthlyPartnerReports_(at0);
-  assert.equal(sent.length, 1);   // 鍵が無い時の知らせは月に1回
-  assert.match(sent[0], /鍵が、業務Bot側に入っていません/);
-  props.BOT_TOKEN_BOOKING = 'dummy'; sent.length = 0;
+  assert.equal(sent.length, 1);   // 送信待ちのタブを使えない時の知らせは月に1回
+  assert.match(sent[0], /送信待ちのタブを使えません/);
+  ctx.groupOutboxSheet_ = () => ({}); sent.length = 0;
   const at = (jst) => ctx.maybeRunMonthlyPartnerReports_(new Date(jst + '+09:00'));
   assert.equal(at('2026-12-31T23:00:00'), false);
   assert.equal(at('2027-01-01T09:59:00'), false);
