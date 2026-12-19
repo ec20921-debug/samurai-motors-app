@@ -25,7 +25,7 @@
   var KEEP_SENT_MS = 7 * 24 * 3600 * 1000;
   var KEEPALIVE_MAX = 60000;    // これより小さい本文（バイト数）は keepalive で送る（ブラウザの上限は合計 64KB）
   var DEP_TRIES = 3;            // 写真がこの回数送れなければ、開始・終了はその写真を待たない（[H1] 売上・請求を写真で止めない）
-  var JOB_KINDS = { job_start: 1, job_end: 1, job_photo: 1, job_start_notice: 1, job_pause: 1 };   // 作業にひも付く記録（取り消しで捨てる対象）
+  var JOB_KINDS = { job_start: 1, job_end: 1, job_photo: 1, job_start_notice: 1, job_pause: 1, job_pay_qr: 1 };   // 作業にひも付く記録（取り消しで捨てる対象）
   var CANCEL_WAIT_MS = 95000;   // 取り消しが送信ループの終わりを待つ上限（1件の送信の上限 TIMEOUT_MS より少し長く）
 
   // 2026-11-09 現場の「⚠ IndexedDB」（Run Kosal・お店の仕事の「正しい・送る」で保存できない）:
@@ -301,9 +301,9 @@
         }
         return null;
       }
-      // 中断・再開の知らせ（job_pause）は大事な記録ではない。送れない時は「要確認」に出さず、黙ってあきらめる（2026-12-18）
+      // 中断・再開の知らせ（job_pause）と支払いの QR（job_pay_qr・2026-12-19）は大事な記録ではない。送れない時は「要確認」に出さず、黙ってあきらめる（2026-12-18）
       function settleReview(r) {
-        if (r.kind !== 'job_pause') { r.status = 'review'; return; }
+        if (r.kind !== 'job_pause' && r.kind !== 'job_pay_qr') { r.status = 'review'; return; }
         r.status = 'sent'; r.sent_at = new Date().toISOString(); r.server = { jobId: '', status: 'skipped', warning: r.last_error || '', file_id: '' };
         markSent(r);
       }

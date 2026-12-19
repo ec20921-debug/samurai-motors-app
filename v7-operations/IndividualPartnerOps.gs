@@ -5,6 +5,9 @@
  *   1. 毎月1日 sendShopMonthlyReports（ShopProvisioningManager.gs）の最初に syncIndividualPartnerCommissions_() が、
  *      v7 Database「予約」の「紹介元shop_id」が個人提携の予約のうち、作業完了・清算済みで台帳に無いものを
  *      コミッション台帳へ記帳する（集金者=当社・未払い・率は店マスター「紹介料率(%)」・「予約ID」列で二重記帳を防ぐ）
+ *   ★ 2026-12-19〜 個人の紹介者のグループへは、月次レポートの代わりに「紹介料のお支払いのご案内」を送る（下の buildIndividualPayoutNotice_）:
+ *      Daisuke「月末に締めて翌月1日に、先月はご協力ありがとうございました・何件でこういう施工・合計何ドルを10日までにお支払いします・ABA の QR コードをください」
+ *      払うものが無い月は送らない。飲食店と車屋は 2026-10-31 からの停止のまま
  *   2. 同じ sendShopMonthlyReports が、個人提携のグループへ月次レポート（グループの言語・英語＋クメール語が標準）（件数・売上・紹介料・支払い予定）を送る。
  *      支払い予定には、前月より前の月の未払い分（月をまたいで清算済みになった予約など）も含める
  *   3. 紹介料は 10日までに ABA で支払い → 台帳の支払ステータスを「支払済み」にする（パートナー精算タブも自動で進む）
@@ -245,6 +248,71 @@ function buildIndividualMonthlyReport_(name, ymLabel, a, ratePct, owedAll, langs
   }
   lines.push('', label('thanks'));
   return lines.join('\n');
+}
+
+// ====== 個人の紹介者へ: 紹介料のお支払いのご案内（毎月1日・2026-12-19 Daisuke 指示） ======
+// クメール語は Panha 校閲（2026-12-19・provisional）。文言を直すときは Panha を通す
+const INDIVIDUAL_PAYOUT_TEXT = {
+  thanks: { ja: '先月はお客様をご紹介いただき、ありがとうございました！', en: 'Thank you for your referrals last month!',
+            km: 'សូមអរគុណដែលបានណែនាំភ្ញៀវមកយើងកាលពីខែមុន!' },
+  jobs:   { ja: 'ご紹介の作業', en: 'Referred jobs', km: 'ការងារដែលអ្នកបានណែនាំមក' },
+  total:  { ja: '紹介料の合計', en: 'Total commission', km: 'កម្រៃជើងសារសរុប' },
+  payout: { ja: '{amt} を、今月10日までに ABA でお支払いします。', en: 'We will pay {amt} by ABA by the 10th of this month.',
+            km: 'យើងនឹងបង់កម្រៃជើងសារចំនួន {amt} ជូនអ្នកតាម ABA ត្រឹមថ្ងៃទី10 នៃខែនេះ។' },
+  qr:     { ja: 'お支払いのため、ABA の QR コードをこのグループに送ってください。', en: 'So that we can pay you, please send your ABA QR code in this group.',
+            km: 'សូមផ្ញើ QR ABA របស់អ្នកមកក្នុងក្រុមនេះ ដើម្បីឱ្យយើងអាចបង់ប្រាក់ជូនបាន។' },
+  more:   { ja: 'ほか {n} 件', en: 'and {n} more', km: 'និងការងារ {n} ទៀត' }
+};
+const INDIVIDUAL_PAYOUT_MAX_LINES = 30;   // 一覧に出す件数（Telegram の1通の長さの上限に当たらないように）
+
+/**
+ * 台帳から、当社がまだ払っていない紹介料の行（指定月 yyyy-MM まで・古い順）。合計は individualOwedUpTo_ と同じ行の足し算
+ * @return {Array<{day: string, services: string, commission: number}>}
+ */
+function individualUnpaidRows_(shopId, ymLabel) {
+  const out = [];
+  readSheetObjects_(getCommissionSheet_()).forEach(function(r) {
+    const o = r.obj;
+    if (String(o['shop_id'] || '').trim() !== shopId) return;
+    if (String(o['集金者'] || '') !== '当社' || String(o['支払ステータス'] || '') !== '未払い') return;
+    const d = o['施工日'];
+    const day = (d instanceof Date) ? Utilities.formatDate(d, 'Asia/Phnom_Penh', 'yyyy-MM-dd') : String(d || '').slice(0, 10).replace(/\//g, '-');
+    if (!/^\d{4}-\d{2}/.test(day) || day.slice(0, 7) > ymLabel) return;
+    const commission = Number(o['コミッション額(USD)']) || 0;
+    if (!commission) return;   // 返金などのマイナス行も合計に入れる（individualOwedUpTo_ と同じ）
+    // 施工内容は「WASH + GLASS_3,HEADLIGHT」の形
+    const services = String(o['施工内容'] || '').split(/,| \+ /).map(function(s) { return s.trim().replace(/_/g, ' '); }).filter(String).join(' + ');
+    out.push({ day: day, services: services, commission: commission });
+  });
+  return out.sort(function(x, y) { return x.day < y.day ? -1 : (x.day > y.day ? 1 : 0); });
+}
+
+/**
+ * お支払いのご案内の文。お客様の名前・車・払った金額は載せない（紹介料だけ・毎回のお礼 v7/ReferralThanks.gs と同じ方針）
+ * @param {string} name - 店名（紹介者の名前）
+ * @param {Array} rows - individualUnpaidRows_ の結果（1件以上）
+ * @param {Array<string>} langs - individualGroupLangsOps_
+ */
+function buildIndividualPayoutNotice_(name, rows, langs) {
+  const T = INDIVIDUAL_PAYOUT_TEXT;
+  const total = (Math.round(rows.reduce(function(s, r) { return s + r.commission; }, 0) * 100) / 100).toFixed(2) + '$';
+  const each = function(prefix, key) { return langLinesOps_(langs, T[key]).map(function(t) { return prefix + t.split('{amt}').join(total); }); };
+  const listed = rows.slice(0, INDIVIDUAL_PAYOUT_MAX_LINES).map(function(r) {
+    const md = r.day.length === 10 ? Number(r.day.slice(5, 7)) + '/' + Number(r.day.slice(8, 10)) : r.day;
+    return '・' + md + (r.services ? ' ' + r.services : '') + ' → ' + r.commission.toFixed(2) + '$';
+  });
+  if (rows.length > listed.length) listed.push(langJoinOps_(langs, T.more).split('{n}').join(String(rows.length - listed.length)));
+  return [String(name || '').trim()].filter(String)
+    .concat(each('🙏 ', 'thanks'), [''],
+      ['🚗 ' + langJoinOps_(langs, T.jobs) + ': ' + rows.length], listed,
+      ['💰 ' + langJoinOps_(langs, T.total) + ': ' + total, ''],
+      each('📅 ', 'payout'), [''], each('📲 ', 'qr'))
+    .join('\n');
+}
+
+/** 送った月の印（同じ月の案内を2回送らない）。手で送り直す時はスクリプトプロパティのこのキーを消す */
+function individualPayoutSentKey_(shopId, ymLabel) {
+  return 'INDIV_PAYOUT_SENT_' + ymLabel + '_' + shopId;
 }
 
 /**

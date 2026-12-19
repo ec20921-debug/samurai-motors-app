@@ -45,6 +45,8 @@ function hourlyTaskScheduler() {
     try { generateRecurringTasks(); } catch (e) { Logger.log('⚠️ genRec(JST): ' + e); }
     try { sendMorningTaskForAdmin(); } catch (e) { Logger.log('❌ sendAdmin: ' + e); }
   }
+  // 提携先の月次（紹介料の記帳・お支払いのご案内・管理グループへのまとめ）。1日1回の判定は中で行う（2026-12-19）
+  try { maybeRunMonthlyPartnerReports_(now); } catch (e) { Logger.log('❌ monthlyPartner: ' + e); }
   // 日報は 2026-07-26 から JST 20:30 送信に変更 — 1分トリガー起点の
   // maybeSendDailyReport_()（DailyReport.gs）へ移管。ここでは呼ばない（二重送信防止）
   // 週次レビュー（週次経費サマリ）は 2026-08-25 Daisuke 指示により項目ごと削除。

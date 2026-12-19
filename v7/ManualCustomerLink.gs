@@ -178,6 +178,9 @@ function linkJobRowsToCustomer_(rows, chatId, via) {
   var urls = collectJobPhotoUrls_(rows);
   var sent = sendCatchupPhotos_(chatId, urls.before, urls.after);
 
+  // 支払い画面で ABA QR を出したあとに読んだお客様へ、同じ QR と金額を送る（2026-12-19・FieldPayQr.gs）
+  if (typeof payQrAfterLink_ === 'function') payQrAfterLink_(rows, chatId);
+
   // 有償の手動ジョブが完了済みなら支払いのご案内も送る（無償はQRを送らない・2026-08-28 A案）
   var paidAmount = 0, paidPayType = '';
   for (var pi = rows.length - 1; pi >= 0; pi--) {
