@@ -24,7 +24,8 @@ const ON = { SUPABASE_URL: 'https://abcd.supabase.co', SUPABASE_PUBLISHABLE_KEY:
 function makeCtx(opts) {
   opts = Object.assign({ cacheDown: false }, opts || {});
   const st = { shops: [{ shopId: 'S1', shopName: 'Test Shop A' }, { shopId: 'S2', shopName: 'Test Shop B' }],
-               reads: 0, readThrows: false, status: 201, fetches: [], cache: {}, ttl: {} };
+               reads: 0, readThrows: false, status: 201, fetches: [], cache: {}, ttl: {},
+               patchRows: [{ key: 'shops' }], patchStatus: 200, patchThrows: false, onRead: null };
   const ctx = {
     console,
     Logger: { log: () => {} },
@@ -32,6 +33,10 @@ function makeCtx(opts) {
     UrlFetchApp: {
       fetch: (url, o) => {
         st.fetches.push({ url, method: o.method, headers: o.headers, body: o.payload ? JSON.parse(o.payload) : undefined });
+        if (o.method === 'patch') {
+          if (st.patchThrows) throw new Error('network down');
+          return { getResponseCode: () => st.patchStatus, getContentText: () => JSON.stringify(st.patchRows) };
+        }
         return { getResponseCode: () => st.status, getContentText: () => '[]' };
       }
     },
@@ -41,7 +46,7 @@ function makeCtx(opts) {
       DigestAlgorithm: { SHA_256: 'SHA_256' },
       Charset: { UTF_8: 'UTF_8' }
     },
-    salesLogShopsData_: () => { st.reads++; if (st.readThrows) throw new Error('sheet down'); return JSON.parse(JSON.stringify(st.shops)); },
+    salesLogShopsData_: () => { st.reads++; if (st.onRead) st.onRead(); if (st.readThrows) throw new Error('sheet down'); return JSON.parse(JSON.stringify(st.shops)); },
     findStaffByChatId: (id) => ({ chatId: id }),
     CacheService: {
       getScriptCache: () => {
@@ -81,7 +86,8 @@ test('SCOUT から書いたら、次の回は必ず読んで丸ごと送る（�
   run();
   const res = { ok: true, shopId: 'S1' };
   assert.equal(ctx.scoutSbAfterWrite_(res, 'S1'), res);
-  assert.equal(st.cache.scout_sb_shops_dirty, '1');
+  assert.match(st.cache.scout_sb_shops_dirty, /^\d+$/);
+  assert.equal(st.cache.scout_sb_shops_fp, undefined);   // 印を立てると指紋も消える
   st.fetches.length = 0;
   assert.equal(run(), 'sent');
   assert.equal(st.reads, 2);
@@ -95,7 +101,7 @@ test('店の番号が分からない書き込みでも印は立つ。失敗し�
   ctx.scoutSbAfterWrite_({ ok: false, error: 'X' }, 'S1');
   assert.equal(st.cache.scout_sb_shops_dirty, undefined);
   ctx.scoutSbAfterWrite_({ ok: true }, '');
-  assert.equal(st.cache.scout_sb_shops_dirty, '1');
+  assert.ok(st.cache.scout_sb_shops_dirty);
   assert.equal(st.fetches.length, 0);
 });
 
@@ -119,7 +125,8 @@ test('1時間たって中身が同じなら、一覧は送らず時刻だけ新�
   assert.equal(st.reads, 2);
   assert.equal(st.fetches.length, 1);
   assert.equal(st.fetches[0].method, 'patch');
-  assert.equal(st.fetches[0].url, 'https://abcd.supabase.co/rest/v1/scout_cache?key=eq.shops');
+  assert.equal(st.fetches[0].url, 'https://abcd.supabase.co/rest/v1/scout_cache?key=eq.shops&select=key');
+  assert.equal(st.fetches[0].headers.Prefer, 'return=representation');
   assert.deepEqual(Object.keys(st.fetches[0].body), ['updated_at']);
   assert.equal(st.cache.scout_sb_shops_read, '1');
   assert.equal(run(), 'skip');
@@ -158,7 +165,7 @@ test('送れなかった時は覚えない → 次の回にまた読んで送る
   ctx.scoutSbAfterWrite_({ ok: true, shopId: 'S1' }, 'S1');
   st.status = 500;
   assert.equal(run(), 'failed');
-  assert.equal(st.cache.scout_sb_shops_dirty, '1');
+  assert.ok(st.cache.scout_sb_shops_dirty);
   st.status = 201;
   assert.equal(run(), 'sent');
 });
@@ -169,18 +176,64 @@ test('シートが読めなかった時は例外を出さず、印を残して�
   ctx.scoutSbAfterWrite_({ ok: true, shopId: 'S1' }, 'S1');
   st.readThrows = true;
   assert.equal(run(), 'failed');
-  assert.equal(st.cache.scout_sb_shops_dirty, '1');
+  assert.ok(st.cache.scout_sb_shops_dirty);
   st.readThrows = false;
   assert.equal(run(), 'sent');
 });
 
-test('時刻だけの更新が失敗したら「読んだ」印を付けない（次の回にまた確かめる）', () => {
+test('時刻だけの更新が 0行（写しの行が消されていた）なら、その場で丸ごと送る', () => {
+  const { st, run } = makeCtx();
+  run();
+  st.fetches.length = 0;
+  delete st.cache.scout_sb_shops_read;
+  st.patchRows = [];   // PATCH は成功を返すが、当たった行が無い
+  assert.equal(run(), 'sent');
+  assert.deepEqual(st.fetches.map((f) => f.method), ['patch', 'post']);
+  assert.deepEqual(shopsPosts(st)[0].body[0].data, st.shops);
+  assert.equal(st.cache.scout_sb_shops_read, '1');
+});
+
+test('時刻だけの更新が失敗・例外でも、その場で丸ごと送る（送れなければ failed で次の回へ）', () => {
   const { st, run } = makeCtx();
   run();
   delete st.cache.scout_sb_shops_read;
-  st.status = 500;
-  assert.equal(run(), 'same');
+  st.fetches.length = 0;
+  st.patchStatus = 500;
+  assert.equal(run(), 'sent');
+  assert.equal(shopsPosts(st).length, 1);
+  delete st.cache.scout_sb_shops_read;
+  st.patchStatus = 200; st.patchThrows = true;
+  assert.equal(run(), 'sent');
+  assert.equal(shopsPosts(st).length, 2);
+  delete st.cache.scout_sb_shops_read;
+  st.status = 500;     // 丸ごと送るのも失敗
+  assert.equal(run(), 'failed');
   assert.equal(st.cache.scout_sb_shops_read, undefined);
+  assert.equal(st.cache.scout_sb_shops_fp, undefined);
+});
+
+test('読んでいる間に立った印は残る → 次の回にもう一度読んで送る', () => {
+  const { ctx, st, run } = makeCtx();
+  run();
+  ctx.scoutSbAfterWrite_({ ok: true, shopId: 'S1' }, 'S1');
+  const first = st.cache.scout_sb_shops_dirty;
+  st.onRead = () => { st.cache.scout_sb_shops_dirty = String(Number(first) + 5); };   // 読んでいる最中に別の書き込み
+  assert.equal(run(), 'sent');
+  st.onRead = null;
+  assert.equal(st.cache.scout_sb_shops_dirty, String(Number(first) + 5));   // 消さない
+  assert.equal(run(), 'sent');                                                // 次の回も読んで送る
+  assert.equal(st.cache.scout_sb_shops_dirty, undefined);
+  assert.equal(run(), 'skip');
+});
+
+test('印だけが Cache から早く追い出されても、指紋が無いので次に読む回は丸ごと送る', () => {
+  const { ctx, st, run } = makeCtx();
+  run();
+  ctx.scoutSbAfterList_({ ok: true, shops: [{ shopId: 'S1', shopName: 'Old Name' }] });
+  delete st.cache.scout_sb_shops_dirty;   // 印が追い出された
+  st.fetches.length = 0;
+  assert.equal(run(), 'sent');
+  assert.deepEqual(shopsPosts(st)[0].body[0].data, st.shops);
 });
 
 test('CacheService が使えない時は、毎回読んで送る（前と同じ動き）', () => {

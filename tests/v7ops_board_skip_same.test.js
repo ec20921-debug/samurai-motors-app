@@ -220,6 +220,17 @@ test('書いている途中で失敗したタブは「同じ」と覚えない �
   assert.deepEqual(t.snap(), fullRewrite(t.st));
 });
 
+test('書き方の関数が変わった時（列の幅・色をコードで変えた）は、値が同じでも書き直す', () => {
+  const t = load();
+  const run = (code) => vm.runInContext(code, t.ctx);
+  run('var __n = 0; var __b = SpreadsheetApp.openById("x");');
+  run('_scoutBoardSkipSame_ = true; scoutBoardWriteTab_(__b, "weekly", [["a"]], function(sh) { __n++; sh.getRange(1, 1).setValue("a"); sh.setColumnWidth(1, 100); });');
+  run('scoutBoardWriteTab_(__b, "weekly", [["a"]], function(sh) { __n++; sh.getRange(1, 1).setValue("a"); sh.setColumnWidth(1, 100); });');
+  assert.equal(run('__n'), 1);   // 値も書き方も同じ → 書かない
+  run('scoutBoardWriteTab_(__b, "weekly", [["a"]], function(sh) { __n++; sh.getRange(1, 1).setValue("a"); sh.setColumnWidth(1, 240); });');
+  assert.equal(run('__n'), 2);   // 幅だけ変えた → 書き直す
+});
+
 test('CacheService が使えない時は毎回書く（前と同じ動き）', () => {
   const t = load({ cacheDown: true });
   t.ctx.scoutBoardTick();

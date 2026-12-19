@@ -5,7 +5,7 @@
  *          他への影響が出ないように・重くなりすぎない形で。Excel での確認も考慮して」
  *
  * - 別ファイル（スクリプトプロパティ SCOUT_BOARD_SPREADSHEET_ID）。v7 Database は読むだけで、書き込まない
- * - 1時間に1回、全部書き直す（夜 22時〜朝 6時 プノンペン時間は止める）。数式は使わず値だけ
+ * - 1時間に1回更新する（夜 22時〜朝 6時 プノンペン時間は止める）。中身が変わったタブだけ書き直し、同じタブも6時間に1回は書き直す。数式は使わず値だけ
  *   → Excel でダウンロードしてもそのまま読める・並べ替えられる
  *   2026-12-19〜: 毎時の更新では、書く中身が前と同じタブは消さない・書かない（scoutBoardWriteTab_）。
  *     同じでも6時間に1回は書き直す（手で壊れたタブを元に戻す）。「📅 今日」の最終更新の時刻は毎時新しくする
@@ -29,7 +29,8 @@ const SCOUT_BOARD_RECENT_DAYS = 30;
 const SCOUT_BOARD_WEEKS = 8;
 const SCOUT_BOARD_HEAD_BG = '#fbeec9';
 // 2026-12-19: 書く中身が同じタブを飛ばすための指紋（CacheService・タブごと）。Script Properties は増やさない
-// 列の幅・色・固定など「値ではない見た目」を変えた時は SCOUT_BOARD_FP_VERSION を上げる（上げ忘れても6時間以内に書き直る）
+// 指紋には書き方の関数の文字列も入れる＝列の幅・色・固定をコードで変えた時も書き直る。
+// 関数の外（scoutBoardTable_ など共通の書き方）を変えた時は SCOUT_BOARD_FP_VERSION を上げる（上げ忘れても6時間以内に書き直る）
 const SCOUT_BOARD_FP_VERSION = '2026-12-19';
 const SCOUT_BOARD_FP_TTL_SEC = 6 * 60 * 60;   // 同じ中身でも、これだけたったら書き直す（朝6時の最初の回は必ず全部書く）
 let _scoutBoardSkipSame_ = false;            // true の間だけ「同じなら書かない」。毎時の更新（scoutBoardTick）だけが立てる
@@ -159,7 +160,8 @@ function scoutBoardSheet_(board, key) {
 
 /**
  * タブを1つ書く。毎時の更新では、書く中身が前と同じなら消さない・書かない（2026-12-19・毎時9つのタブを消して書き直していた）
- *   - content = そのタブに書く値のすべて（見出し・行・説明の文）。JSON にして指紋を作り、CacheService にタブごとに持つ
+ *   - content = そのタブに書く値のすべて（見出し・行・説明の文）。JSON にして、書き方の関数（write）の文字列と合わせて
+ *     指紋を作り、CacheService にタブごとに持つ
  *   - 指紋は書けたあとに残す（途中で失敗したタブは、次の回にまた書く）。6時間で消える＝同じ中身でもその時は書き直す
  *   - タブが無い・空になっている時は、指紋が同じでも書く（人が消した時にすぐ戻す）
  *   - CacheService が使えない時は毎回書く（前と同じ動き）
@@ -171,7 +173,7 @@ function scoutBoardWriteTab_(board, key, content, write, onSame) {
   let cache = null, ck = '', fp = '';
   try {
     fp = SCOUT_BOARD_FP_VERSION + ':' + Utilities.base64EncodeWebSafe(
-      Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, JSON.stringify(content), Utilities.Charset.UTF_8));
+      Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, JSON.stringify(content) + '\n' + String(write), Utilities.Charset.UTF_8));
     cache = CacheService.getScriptCache();
     ck = 'scout_board_fp_' + board.getId() + '_' + key;
     if (_scoutBoardSkipSame_ && cache.get(ck) === fp) {
