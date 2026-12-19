@@ -45,7 +45,8 @@ function makeCtx(opts) {
     salesLogShopsData_: () => [{ shopId: 'S1', shopName: 'A' }],
     salesLogShopDetail: (chatId, id) => ({ ok: true, shop: { shopId: id }, visits: [], hearings: [], notes: [], qr: null }),
     findStaffByChatId: (id) => (opts.staff === true || (Array.isArray(opts.staff) && opts.staff.includes(id)) ? { chatId: id } : null),
-    CacheService: { getScriptCache: () => ({ get: (k) => cache[k] || null, put: (k, v) => { cache[k] = v; } }) },
+    CacheService: { getScriptCache: () => ({ get: (k) => cache[k] || null, put: (k, v) => { cache[k] = v; }, remove: (k) => { delete cache[k]; },
+      getAll: (ks) => { const o = {}; ks.forEach((k) => { if (cache[k]) o[k] = cache[k]; }); return o; } }) },
     runAtMostEvery_: (k, t, fn) => fn()
   };
   vm.createContext(ctx);

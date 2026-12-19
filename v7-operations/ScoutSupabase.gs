@@ -9,6 +9,11 @@
  *   - お店の一覧は、GAS で一覧を作った時（SCOUT が書いたあとに読み直す時など）と、
  *     10分ごとのトリガー（scoutSbSync）で丸ごと写す（シートを手で直した分もここで届く）
  *     → この定期の書き込みが Supabase の「利用」になるので、無料版の「7日使わないと止まる」にもかからない
+ *     2026-12-19〜: 10分ごとに毎回シートを読むのをやめた（1日約28分かかっていた）。読むのは
+ *       ①SCOUT から書いた・GAS で一覧を作った直後の回 ②前に読んでから1時間たった回 だけ。
+ *       ②で中身が前と同じなら一覧は送らず、写した時刻だけ新しくする（6時間に1回は同じでも丸ごと送る）
+ *       → シートを手で直した分・予約Bot が書いた分が届くのは、最大10分 → 最大1時間。
+ *         SCOUT が圏外の時に出す「控えの時刻」も最大1時間ほど前になることがある。急ぐ時はエディタで scoutSbStatus
  *   - 店の詳細（訪問の履歴など）は、GAS で詳細を作った時と書いた時に、その店の分だけ写す
  *   - SCOUT は「通行証」（scout_token・7日）で写しを読む。通行証は GAS がスタッフを確かめてから渡す。
  *     Supabase 側は通行証のハッシュだけを持ち、写しの表は直接読めない（RLS・読むのは関数 scout_read だけ）
@@ -65,6 +70,26 @@ function scoutSbRequest_(cfg, method, path, body, extraHeaders) {
   }
 }
 
+/**
+ * Supabase REST を秘密鍵で呼び、返った JSON を返す（失敗・例外・読めない本文は null。例外は出さない）
+ * 2026-12-19: 「何行に当たったか」を知るため（PATCH は行が無くても成功を返すので、Prefer: return=representation で行を返させる）
+ */
+function scoutSbRequestJson_(cfg, method, path, body, extraHeaders) {
+  try {
+    const headers = Object.assign(scoutSbHeaders_(cfg.sec), extraHeaders || {});
+    const opt = { method: method, headers: headers, muteHttpExceptions: true, contentType: 'application/json' };
+    if (body !== undefined) opt.payload = JSON.stringify(body);
+    const res = UrlFetchApp.fetch(cfg.url + path, opt);
+    const code = res.getResponseCode();
+    if (code >= 200 && code < 300) return JSON.parse(res.getContentText());
+    Logger.log(SCOUT_SB_TIMEOUT_LOG_ + method + ' ' + path + ' → ' + code + ' ' + String(res.getContentText()).substring(0, 300));
+    return null;
+  } catch (e) {
+    Logger.log(SCOUT_SB_TIMEOUT_LOG_ + method + ' ' + path + ' ' + e);
+    return null;
+  }
+}
+
 /** 写しの表（scout_cache）に1件または複数件を上書き保存 */
 function scoutSbPut_(cfg, items) {
   const now = new Date().toISOString();
@@ -73,16 +98,113 @@ function scoutSbPut_(cfg, items) {
     { Prefer: 'resolution=merge-duplicates,return=minimal' });
 }
 
-/** お店の一覧を写す（10分ごと・書いた直後）。成功なら true */
+/** お店の一覧を写す（シートを読んで必ず送る。エディタの scoutSbStatus・10分ごとの処理で「送る」と決めた時）。成功なら true */
 function scoutSbPushShops_(cfg) {
   cfg = cfg || scoutSbConfig_();
   if (!cfg) return false;
   try {
-    return scoutSbPut_(cfg, [{ key: 'shops', data: salesLogShopsData_() }]);
+    return scoutSbSendShops_(cfg, salesLogShopsData_(), scoutSbCache_());
   } catch (e) {
     Logger.log(SCOUT_SB_TIMEOUT_LOG_ + 'pushShops ' + e);
     return false;
   }
+}
+
+// ====== 10分ごとの処理を軽くする（2026-12-19） ======
+// 覚えておくのは CacheService だけ（Script Properties は増やさない）。消えた時は「読む・送る」側に倒れる＝前と同じ動きに戻るだけ
+const SCOUT_SB_DIRTY_KEY_ = 'scout_sb_shops_dirty';   // SCOUT から書いた・GAS で一覧を作った印（値は立てた時刻）→ 次の回は必ず読んで送る
+const SCOUT_SB_READ_KEY_ = 'scout_sb_shops_read';     // シートを読んで確かめた印（1時間で消える → 消えたら読む）
+const SCOUT_SB_FP_KEY_ = 'scout_sb_shops_fp';         // 最後に送った一覧の指紋（6時間で消える → 消えたら同じでも送る）
+const SCOUT_SB_READ_EVERY_SEC_ = 60 * 60;             // 手で直した分のため、印が無くても1時間に1回は全部読んで比べる
+const SCOUT_SB_FP_TTL_SEC_ = 6 * 60 * 60;             // 写しが外で消された・書き換えられた時も、6時間以内に元へ戻る
+
+/** CacheService（使えない時は null ＝ 毎回読んで送る） */
+function scoutSbCache_() {
+  try { return CacheService.getScriptCache(); }
+  catch (e) { Logger.log(SCOUT_SB_TIMEOUT_LOG_ + 'cache ' + e); return null; }
+}
+
+/** 一覧の指紋（中身が1文字でも違えば変わる） */
+function scoutSbShopsFingerprint_(shops) {
+  return scoutSbSha256Hex_(JSON.stringify(shops));
+}
+
+/**
+ * 「一覧が変わったかもしれない」印を立てる（書き込みのあと・GAS で一覧を写したあと）。失敗しても何も止めない
+ *   - 値は立てた時刻。10分ごとの処理は、送れたあとに「読んだ時の値と同じ時だけ」印を消す（読んでいる間に立った印は残る）
+ *   - 指紋も一緒に消す。印だけが Cache から早く追い出されても、次に読む回は必ず丸ごと送る
+ */
+function scoutSbMarkDirty_() {
+  try {
+    const cache = CacheService.getScriptCache();
+    cache.put(SCOUT_SB_DIRTY_KEY_, String(Date.now()), SCOUT_SB_FP_TTL_SEC_);
+    cache.remove(SCOUT_SB_FP_KEY_);
+  } catch (e) { Logger.log(SCOUT_SB_TIMEOUT_LOG_ + 'markDirty ' + e); }
+}
+
+/** 一覧を丸ごと送り、送れたら指紋と「読んだ」印を残す。送れなかった時は指紋を消す（次の回にまた読んで送る） */
+function scoutSbSendShops_(cfg, shops, cache) {
+  const ok = scoutSbPut_(cfg, [{ key: 'shops', data: shops }]);
+  if (!cache) return ok;
+  try {
+    if (ok) {
+      cache.put(SCOUT_SB_FP_KEY_, scoutSbShopsFingerprint_(shops), SCOUT_SB_FP_TTL_SEC_);
+      cache.put(SCOUT_SB_READ_KEY_, '1', SCOUT_SB_READ_EVERY_SEC_);
+    } else {
+      cache.remove(SCOUT_SB_FP_KEY_);
+      cache.remove(SCOUT_SB_READ_KEY_);
+    }
+  } catch (e) { Logger.log(SCOUT_SB_TIMEOUT_LOG_ + 'sendShops cache ' + e); }
+  return ok;
+}
+
+/**
+ * 10分ごとの「お店の一覧」（2026-12-19）。返すのは何をしたか（テスト・ログ用）
+ *   'skip' = 印が無く、1時間以内に読んで確かめてある → シートを読まない
+ *   'same' = 読んで比べたら前に送ったものと同じで、写しの行もある → 一覧は送らず、写した時刻だけ新しくする
+ *   'sent' / 'failed' = 丸ごと送った（印がある時・中身が違う時・指紋が消えている時・写しの行が無い／時刻の更新に失敗した時）
+ * 印がある時は、比べずに必ず送る: GAS で一覧を作った時（scoutSbAfterList_）もこの写しに書くので、
+ * どちらが後に届いたか分からない場面でも、次の回にシートの今の中身で上書きして必ず揃える
+ */
+function scoutSbSyncShops_(cfg) {
+  const cache = scoutSbCache_();
+  let mark = '', fp = '', force = !cache;
+  if (cache) {
+    try {
+      const got = cache.getAll([SCOUT_SB_DIRTY_KEY_, SCOUT_SB_READ_KEY_, SCOUT_SB_FP_KEY_]) || {};
+      mark = String(got[SCOUT_SB_DIRTY_KEY_] || '');
+      fp = String(got[SCOUT_SB_FP_KEY_] || '');
+      if (!mark && got[SCOUT_SB_READ_KEY_] && fp) return 'skip';
+    } catch (e) {
+      Logger.log(SCOUT_SB_TIMEOUT_LOG_ + 'syncShops cache ' + e);
+      force = true;
+    }
+  }
+  let shops;
+  try {
+    shops = salesLogShopsData_();
+  } catch (e) {
+    Logger.log(SCOUT_SB_TIMEOUT_LOG_ + 'syncShops ' + e);
+    return 'failed';   // 印はそのまま残る → 次の回にもう一度
+  }
+  if (!force && !mark && fp && fp === scoutSbShopsFingerprint_(shops)) {
+    // 中身は同じ。写した時刻（SCOUT が圏外の時に出す「控えの時刻」）だけ新しくする＝大きな一覧は送らない。
+    // PATCH は行が無くても成功を返すので、当たった行を返させて確かめる。0行・失敗・例外なら、下で丸ごと送る
+    const rows = scoutSbRequestJson_(cfg, 'patch', '/rest/v1/scout_cache?key=eq.shops&select=key',
+      { updated_at: new Date().toISOString() }, { Prefer: 'return=representation' });
+    if (Array.isArray(rows) && rows.length) {
+      try { cache.put(SCOUT_SB_READ_KEY_, '1', SCOUT_SB_READ_EVERY_SEC_); }
+      catch (e) { Logger.log(SCOUT_SB_TIMEOUT_LOG_ + 'syncShops cache ' + e); }
+      return 'same';
+    }
+  }
+  const ok = scoutSbSendShops_(cfg, shops, cache);
+  if (ok && mark) {
+    // 送れたら印を消す。ただし読んでいる間に立て直された印（値が違う）は残す → 次の回にもう一度読んで送る
+    try { if (cache.get(SCOUT_SB_DIRTY_KEY_) === mark) cache.remove(SCOUT_SB_DIRTY_KEY_); }
+    catch (e) { Logger.log(SCOUT_SB_TIMEOUT_LOG_ + 'syncShops cache ' + e); }
+  }
+  return ok ? 'sent' : 'failed';
 }
 
 /** 1店の詳細（salesLogShopDetail の結果）を写す */
@@ -104,7 +226,10 @@ function scoutSbPushDetail_(cfg, shopId, detail) {
 function scoutSbAfterList_(res) {
   try {
     const cfg = scoutSbConfig_();
-    if (cfg && res && res.ok && Array.isArray(res.shops) && res.shops.length) scoutSbPut_(cfg, [{ key: 'shops', data: res.shops }]);
+    if (cfg && res && res.ok && Array.isArray(res.shops) && res.shops.length) {
+      scoutSbPut_(cfg, [{ key: 'shops', data: res.shops }]);
+      scoutSbMarkDirty_();   // 2026-12-19: 送ったあとに印（指紋も消す）→ 次の10分ごとの回がシートの今の中身で必ず上書きする（前は毎回そうしていた）
+    }
   } catch (e) { Logger.log(SCOUT_SB_TIMEOUT_LOG_ + 'afterList ' + e); }
   return res;
 }
@@ -129,6 +254,7 @@ function scoutSbAfterDetail_(shopId, detail) {
 function scoutSbAfterWrite_(res, shopId) {
   try {
     if (!res || !res.ok) return res;
+    scoutSbMarkDirty_();   // 2026-12-19: 一覧も変わったかもしれない → 次の10分ごとの回は必ず読んで送る（店の番号が分からない書き込みでも立てる）
     const id = String(shopId || res.shopId || '');
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return res;
     const cfg = scoutSbConfig_();
@@ -207,11 +333,12 @@ function scoutSbSha256Hex_(s) {
 /**
  * 10分ごとのトリガー: お店の一覧を写す。6時間に1回、期限の切れた通行証と、外したスタッフの通行証を消す
  * （トリガーは scoutSbInstallTrigger をエディタで1回実行して作る）
+ * 2026-12-19: 一覧は「変わったかもしれない時」と「1時間に1回」だけ読む（scoutSbSyncShops_）
  */
 function scoutSbSync() {
   const cfg = scoutSbConfig_();
   if (!cfg) return;
-  scoutSbPushShops_(cfg);
+  scoutSbSyncShops_(cfg);
   runAtMostEvery_('scout_sb_token_cleanup', 6 * 3600, function() {
     const a = scoutSbRequest_(cfg, 'delete', '/rest/v1/scout_tokens?expires_at=lt.' + encodeURIComponent(new Date().toISOString()));
     const b = scoutSbRevokeRemovedStaff_(cfg);
