@@ -23,10 +23,10 @@ const OTHER = '7000002';
 const toBuf = (v) => (typeof v === 'string' ? Buffer.from(v, 'utf8') : Buffer.from(v.map((b) => b & 0xff)));
 const toSigned = (buf) => Array.from(buf).map((b) => (b > 127 ? b - 256 : b));
 
-function initData(userId, ageSec) {
+function initData(userId, ageSec, token) {
   const fields = { auth_date: String(Math.floor(Date.now() / 1000) - (ageSec || 0)), query_id: 'q1', user: JSON.stringify({ id: Number(userId) }) };
   const dcs = Object.keys(fields).sort().map((k) => k + '=' + fields[k]).join('\n');
-  const secret = crypto.createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest();
+  const secret = crypto.createHmac('sha256', 'WebAppData').update(token || BOT_TOKEN).digest();
   const hash = crypto.createHmac('sha256', secret).update(dcs).digest('hex');
   return new URLSearchParams(Object.assign({}, fields, { hash })).toString();
 }
@@ -51,7 +51,8 @@ function makeCtx(props) {
     createBooking: (body) => { log.created.push(body); return { status: 'ok', bookingId: 'BK-TEST' }; },
     logFunnelEvent: (chatId) => { log.funnel.push(String(chatId)); },
     findCustomerForInit_: (chatId) => { log.lookups.push(String(chatId)); return { data: { '顧客ID': 'C1', 'チャットID': chatId, '氏名': 'Test Customer', '電話番号': '000', 'ユーザー名': 'tester' } }; },
-    findCustomerRow: () => ({ data: { '顧客ID': 'C1', 'チャットID': ME, '氏名': 'Test Customer', 'ユーザー名': 'tester' } }),
+    findCustomerRow: () => (log.noCustomer ? null : { data: { '顧客ID': 'C1', 'チャットID': ME, '氏名': 'Test Customer', 'ユーザー名': 'tester' } }),
+    registerCustomer: (b) => { log.registered.push(b); return { customerId: 'C9', name: 'New' }; },
     getActivePlans: () => [{ letter: 'A' }], getDispatchFee: () => null, getBookingConfig: () => ({}),
     getReferralPartnerRef_: (chatId) => { log.partnerLookups.push(String(chatId)); return chatId ? 'SHOP-X' : ''; },
     referralDiscountForShop_: () => 0,
@@ -82,7 +83,7 @@ test('booking_create: 署名なし・別の人の署名・偽の署名・古す�
     { chatId: ME },
     { chatId: ME, _tgInitData: initData(OTHER) },
     { chatId: ME, _tgInitData: initData(ME).replace(/hash=[0-9a-f]+/, 'hash=' + '0'.repeat(64)) },
-    { chatId: ME, _tgInitData: initData(ME, 8 * 24 * 3600) },
+    { chatId: ME, _tgInitData: initData(ME, 4 * 24 * 3600) },
     { _tgInitData: initData(ME) },
     { chatId: ME, _bookAuth: '1', _authUserId: ME }
   ];
@@ -95,9 +96,9 @@ test('booking_create: 署名なし・別の人の署名・偽の署名・古す�
   assert.equal(t.log.created.length, 0);
 });
 
-test('booking_create: 画面を開いたまま数日たった本人は通す（7日まで）・時計が少し進んだ端末も通す', () => {
+test('booking_create: 画面を開いたまま数日たった本人は通す（3日まで）・時計が少し進んだ端末も通す', () => {
   const t = makeCtx();
-  assert.equal(t.post({ action: 'booking_create', chatId: ME, _tgInitData: initData(ME, 6 * 24 * 3600) }).status, 'ok');
+  assert.equal(t.post({ action: 'booking_create', chatId: ME, _tgInitData: initData(ME, 2 * 24 * 3600) }).status, 'ok');
   assert.equal(t.post({ action: 'booking_create', chatId: ME, _tgInitData: initData(ME, -100) }).status, 'ok');
   assert.equal(t.post({ action: 'booking_create', chatId: ME, _tgInitData: initData(ME, -1000) }).code, 'AUTH_REQUIRED');
 });
@@ -152,6 +153,26 @@ test('予約以外の操作は今までどおり（署名なしでも ping と�
   assert.equal(t.get({ action: 'menu_prices' }).status, 'ok');
 });
 
+test('別の Bot の鍵で作った署名・GET での予約や登録・紛らわしい操作名は通さない', () => {
+  const t = makeCtx();
+  assert.equal(t.post({ action: 'booking_create', chatId: ME, _tgInitData: initData(ME, 0, '111111:ANOTHER-TEST-TOKEN') }).code, 'AUTH_REQUIRED');
+  assert.equal(t.get({ action: 'booking_create', chatId: ME, _tg: initData(ME) }).status, 'error');
+  assert.equal(t.get({ action: 'booking_register_customer', chatId: ME, _tg: initData(ME) }).status, 'error');
+  assert.equal(t.ctx.isBookingAuthAction_('constructor'), false);
+  assert.equal(t.ctx.isBookingAuthAction_('booking_slots'), false);
+  assert.equal(t.log.created.length, 0);
+});
+
+test('booking_slots: 本人でなければ、その人に付いた流入元を引かない（?src= は効く）', () => {
+  const t = makeCtx();
+  t.ctx.findAvailableSlots = () => ({ ok: true, slots: [], durationMin: 60 });
+  const q = { action: 'booking_slots', date: '2027-01-10', plan: 'A', vehicleType: 'セダン以下', chatId: ME, src: 'qr_x' };
+  assert.equal(t.get(Object.assign({}, q, { _tg: initData(ME) })).status, 'ok');
+  assert.equal(t.get(Object.assign({}, q, { _tg: initData(OTHER), _bookAuth: '1' })).status, 'ok');
+  assert.equal(t.get(q).status, 'ok');
+  assert.deepEqual(t.log.sourceLookups, [[ME, 'qr_x'], ['', 'qr_x'], ['', 'qr_x']]);
+});
+
 // ---- 予約Bot の返事の失敗 ----
 function botCtx(opts) {
   opts = opts || {};
@@ -160,6 +181,7 @@ function botCtx(opts) {
   const ctx = {
     console, Logger: { log: () => {} }, String, JSON,
     CacheService: { getScriptCache: () => { if (opts.cacheThrow) throw new Error('cache'); return { get: (k) => (cache.has(k) ? cache.get(k) : null), put: (k, v) => cache.set(k, v) }; } },
+    Number,
     BOT_TYPE: { BOOKING: 'booking' },
     getConfig: () => ({ adminGroupId: '-100999' }),
     sendMessage: (bot, chat, text) => { if (opts.sendThrow) throw new Error('tg down'); sent.push({ bot, chat: String(chat), text }); return { ok: true }; }
@@ -205,6 +227,34 @@ test('予約Bot: 管理グループからの返信の失敗は、その旨を書
   t3.ctx.dispatchBookingMessage = () => { throw new Error('x'); };
   t3.ctx.handleBookingBotUpdate({ update_id: 7, message: { chat: { id: 7000001 } } });
   assert.equal(t3.sent.length, 1);
+});
+
+test('予約Bot: 日本語のエラーでも種類を区別する・数字だけ違う同じ失敗はまとめる・全体で10分に5通まで', () => {
+  const t = botCtx();
+  const fail = (id, chat, text) => { t.ctx.dispatchBookingMessage = () => { throw new Error(text); }; t.ctx.handleBookingBotUpdate({ update_id: id, message: { chat: { id: chat } } }); };
+  fail(1, 7000001, 'システム混雑中');
+  fail(2, 7000001, '予約の行が見つかりません');
+  assert.equal(t.sent.length, 2, '日本語の別の失敗は別に知らせる');
+  fail(3, 7000001, 'row 12 not found');
+  fail(4, 7000001, 'row 98 not found');
+  assert.equal(t.sent.length, 3, '数字だけ違う失敗はまとめる');
+  [7000002, 7000003, 7000004, 7000005].forEach((c, i) => fail(10 + i, c, 'sheet down'));
+  assert.equal(t.sent.length, 5, '全体で5通まで');
+  assert.match(t.sent[4].text, /知らせを止めます/);
+});
+
+test('予約Bot: 知らせを送れなかった時は印を付けない（次の失敗でまた知らせる）', () => {
+  const t = botCtx({ sendThrow: true });
+  t.ctx.dispatchBookingMessage = () => { throw new Error('x'); };
+  t.ctx.handleBookingBotUpdate({ update_id: 1, message: { chat: { id: 7000001 } } });
+  assert.equal(t.cache.size, 0);
+});
+
+test('予約Bot: ボタンの押下で失敗した時も、押した人のチャットID を知らせる', () => {
+  const t = botCtx();
+  t.ctx.handleTopicPhotoCallback_ = () => { throw new Error('cb'); };
+  t.ctx.handleBookingBotUpdate({ update_id: 3, callback_query: { from: { id: 7000009 } } });
+  assert.match(t.sent[0].text, /7000009/);
 });
 
 test('予約Bot: うまく処理できた時は何も知らせない', () => {

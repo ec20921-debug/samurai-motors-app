@@ -12,13 +12,14 @@
  * 管理グループ・スタッフが Bot の中で作る予約（createBooking を直接呼ぶ道）は、ここを通らないので変わらない。
  */
 var BOOKING_AUTH_MODE_PROP_ = 'BOOKING_AUTH_MODE';
-var BOOKING_AUTH_MAX_AGE_SEC_ = 7 * 24 * 3600;   // 予約画面を開いたままにする人がいるので、スタッフ用（24時間）より長くする
+var BOOKING_AUTH_MAX_AGE_SEC_ = 3 * 24 * 3600;   // 予約画面を開いたままにする人がいるので、スタッフ用（24時間）より長くする（電話番号を返すのは今までどおり24時間以内）
 var BOOKING_AUTH_CLOCK_SKEW_SEC_ = 300;
 var BOOKING_AUTH_ACTIONS_ = { booking_init: 1, booking_register_customer: 1, booking_create: 1 };
+// 予約の空き枠（booking_slots）は止めない。本人と確かめられない時は、その人に付いた流入元を引かないだけ（Router.gs）
 var BOOKING_AUTH_DENIED_MESSAGE_ = 'Please close this screen and open it again from the Telegram bot.';
 
 function isBookingAuthAction_(action) {
-  return !!BOOKING_AUTH_ACTIONS_[String(action || '')];
+  return Object.prototype.hasOwnProperty.call(BOOKING_AUTH_ACTIONS_, String(action || ''));
 }
 
 /** 本人確認で止めるか（標準は止める。Script Property が 'audit' の時だけ記録のみ） */

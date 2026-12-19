@@ -44,7 +44,16 @@ function handleBookingBotUpdate(update) {
   }
 }
 
-var BOOKING_FAIL_NOTICE_EVERY_SEC_ = 600;   // 同じ相手・同じ種類の失敗の知らせは10分に1回まで（知らせの出しすぎを防ぐ）
+var BOOKING_FAIL_NOTICE_EVERY_SEC_ = 600;   // 同じ相手・同じ種類の失敗の知らせは10分に1回まで
+var BOOKING_FAIL_NOTICE_MAX_ = 5;           // 全体でも10分に5通まで（シートが止まった時などに、知らせでグループを埋めない）
+
+/** エラー文から知らせをまとめるための短い印を作る（数字は除く＝行番号やIDが違うだけの同じ失敗をまとめる。日本語の文でも区別できる） */
+function bookingFailKey_(text) {
+  var t = String(text || '').replace(/[0-9]+/g, '');
+  var h = 0;
+  for (var i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) % 1000000007;
+  return String(h);
+}
 
 /** 予約Bot がメッセージを処理できなかった時に、管理グループへ知らせる。ここで例外は出さない */
 function notifyBookingBotFailure_(update, err) {
@@ -52,13 +61,14 @@ function notifyBookingBotFailure_(update, err) {
     var u = update || {};
     var msg = u.message || u.edited_message || (u.callback_query && u.callback_query.message) || {};
     var chatId = String((msg.chat && msg.chat.id) || (u.callback_query && u.callback_query.from && u.callback_query.from.id) || '');
-    var errText = String(err).substring(0, 200);
+    var errText = String(err).substring(0, 120);
+    var cache = null, ck = 'bkfail_' + chatId + '_' + bookingFailKey_(String(err)), total = 0;
     try {
-      var cache = CacheService.getScriptCache();
-      var ck = 'bkfail_' + chatId + '_' + errText.replace(/[^A-Za-z0-9]/g, '').substring(0, 40);
+      cache = CacheService.getScriptCache();
       if (cache.get(ck)) return;
-      cache.put(ck, '1', BOOKING_FAIL_NOTICE_EVERY_SEC_);
-    } catch (ignore) { /* Cache が使えない時は、そのまま知らせる */ }
+      total = Number(cache.get('bkfail_all') || 0);
+      if (total >= BOOKING_FAIL_NOTICE_MAX_) return;
+    } catch (ignore) { cache = null; /* Cache が使えない時は、そのまま知らせる */ }
     var cfg = getConfig();
     var fromAdmin = chatId && chatId === String(cfg.adminGroupId);
     sendMessage(BOT_TYPE.BOOKING, cfg.adminGroupId,
@@ -67,7 +77,15 @@ function notifyBookingBotFailure_(update, err) {
       ' / update_id: ' + (u.update_id === undefined ? '-' : u.update_id) + '\n' +
       'エラー: ' + errText + '\n' +
       (fromAdmin ? '管理グループからの返信が、お客様に届いていない可能性があります。該当のトピックで確認してください。'
-                 : 'お客様への返事が届いていない可能性があります。管理グループの該当トピックで確認してください。'));
+                 : 'お客様への返事が届いていない可能性があります。管理グループの該当トピックで確認してください。') +
+      (total + 1 >= BOOKING_FAIL_NOTICE_MAX_ ? '\n※ 失敗が続いているので、このあと10分ほどは知らせを止めます。' : ''));
+    // 印は知らせを送れた後に付ける（送れなかった時に、10分間だまったままにしない）
+    if (cache) {
+      try {
+        cache.put(ck, '1', BOOKING_FAIL_NOTICE_EVERY_SEC_);
+        cache.put('bkfail_all', String(total + 1), BOOKING_FAIL_NOTICE_EVERY_SEC_);
+      } catch (ignore2) { /* noop */ }
+    }
   } catch (e) {
     Logger.log('⚠️ notifyBookingBotFailure_ 失敗(無視): ' + e);
   }

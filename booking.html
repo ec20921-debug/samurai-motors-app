@@ -1986,21 +1986,22 @@ function loadInit() {
       var prevFp = state.menuFp;
       state.customer = res.customer;
       state.shop = !!res.shop;
+      state.authRequired = !!res.authRequired;   // 2026-12-19: 本人確認が届いていない（このままでは予約できない）
       applyMenuData_(data);
       // 最新の init で言語を確定（?src= でも、流入元が無効・別言語ならクメール語の添えに戻す）
       document.body.classList.toggle('lang-enja', srcLangEnJa_());
-      writeInitCache_(data);
+      if (!state.authRequired) writeInitCache_(data);   // 本人でない時の表示（その人の割引なし）を端末に残さない
       state.initFresh = true;
       // 2026-10-26: 専用QR の /start が Bot に処理される前に開いた新規客は、紐付け前で流入元が付かない → 少しのあいだ確かめ直す
       //   （提携店の店QRも同じ。店QRの客には全体キャンペーンが付かないので、付いた時点で料金が変わる）
-      if (!data.source && !res.customer && !res.shop) startSourceRecheck_();
+      if (!state.authRequired && !data.source && !res.customer && !res.shop) startSourceRecheck_();
       // 単一プラン(WASH のみ)の場合は自動選択(操作削減)
       // Menu v4 (2026-09-22 Daisuke 指示): WASH を自動選択しない(必須ではない・顧客が選ぶ)
       // 新規顧客の場合、自動登録（2026-10-08: 画面は待たせず裏で1回だけ）
-      if (!state.customer && state.customerName) {
+      if (!state.customer && state.customerName && !state.authRequired) {
         registerPromise = autoRegister().then(function() { registerPromise = null; });
       } else if (!state.customer) {
-        state.customerName = 'Guest';
+        if (!state.customerName) state.customerName = 'Guest';
       } else {
         state.customerName = state.customer.name;
       }
@@ -2009,6 +2010,7 @@ function loadInit() {
       } else if (prevFp !== state.menuFp) {
         reconcileAfterRefresh_();
       }
+      if (state.authRequired) showToast(authMsg_(), true);   // 最後まで選んでから断られないよう、先に案内する
       return true;
     });
   initPromise.catch(function(err) {
@@ -2304,6 +2306,10 @@ function srcInPeriod_(ymd) {
 // 2026-10-26: 名前を L から tr_ に変更。グローバルの L は地図ライブラリ（Leaflet）と同名で、
 //   loadLeaflet() が「読み込み済み」と誤判定して地図が出なかった（10/15〜・出張の予約が先へ進めない）。L という名前は使わない
 function tr_(en, km, ja) { return en + ' / ' + (document.body.classList.contains('lang-enja') ? ja : km); }
+// 2026-12-19: Telegram の本人確認が届かなかった時の案内（サーバーが登録・予約を受け付けない。v7/BookingAuth.gs）。クメール語は Panha 校閲済み 2026-12-19
+function authMsg_() {
+  return tr_('Please close this screen and open it again from the Telegram bot.', 'សូមបិទទំព័រនេះ រួចបើកវាម្តងទៀតពី Telegram Bot។', 'この画面を閉じて、Telegram の Bot からもう一度開いてください。');
+}
 
 // カテゴリ定義(表示名・クメール語は Panha 校閲済み 2026-09-22)
 var MENU_CATEGORIES = [
@@ -3006,6 +3012,11 @@ function submitBooking() {
     showToast('Booking already submitted', false);
     return;
   }
+  // 2026-12-19: 本人確認が届いていない時は送らない（サーバーも受け付けない）
+  if (state.initFresh && state.authRequired) {
+    showToast(authMsg_(), true);
+    return;
+  }
 
   // 2026-10-08: 最新データ・新規登録を待ってから送る（キャッシュ表示のまま送らない）
   if (!state.initFresh || registerPromise) {
@@ -3061,6 +3072,7 @@ function submitBooking() {
     setBtnLoading(false);
     if (res.status !== 'ok') {
       bookingSubmitted = false; // エラー時はリセット
+      if (res.code === 'AUTH_REQUIRED') { showToast(authMsg_(), true); return; }   // 2026-12-19: 本人確認が届いていない
       // 2026-10-26: 画面は流入元なしでも、サーバーでは流入元が付いていることがある（登録済みの客が QR → START の直後に開いた等。
       //   部屋番号が必須なのに画面に欄が無く進めない）→ 取り直して付いていれば住民向け画面へ切り替える
       //   2026-10-27: 料金が変わった（PRICE_CHANGED・紹介割引やキャンペーンの率が変わった等）時は、流入元つきのお客様も取り直す

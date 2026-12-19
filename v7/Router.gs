@@ -67,7 +67,7 @@ function doGet(e) {
       //   画面やURLが送った _authUserId は使わない（必ずここで入れ直す）
       e.parameter._authUserId = '';
       e.parameter._bookAuth = '';   // 2026-12-19: 本人確認が通った印（BookingAuth.gs）。画面やURLが送った値は使わない
-      if (action === 'booking_init') {
+      if (action === 'booking_init' || action === 'booking_slots') {
         try {
           const vg = verifyTelegramInitData_(extractInitData_(e.parameter));
           e.parameter._authUserId = (vg && vg.ok) ? String(vg.userId || '') : '';
@@ -435,7 +435,9 @@ function apiBookingSlots(params) {
   }
 
   // 2026-10-15: 専用QRの流入元で「期間中の日曜営業」なら定休日も枠を出す
-  const srcCfg = (typeof resolveBookingSource_ === 'function') ? resolveBookingSource_(params.chatId, params.src) : null;
+  // 2026-12-19: 本人と確かめられない時は、その人に付いた流入元を引かない（他人のチャットID で流入元の有無を探れないように）。?src= は効く
+  const slotsChatId = ((typeof bookingAuthEnforced_ === 'function') && bookingAuthEnforced_() && !params._bookAuth) ? '' : params.chatId;
+  const srcCfg = (typeof resolveBookingSource_ === 'function') ? resolveBookingSource_(slotsChatId, params.src) : null;
   const res = findAvailableSlots(date, planLetter, vehicleType, optionsCsv,
     { openClosedDay: !!(srcCfg && sourceOpensClosedDay_(srcCfg, date)) });
   if (!res.ok) {
