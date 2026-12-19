@@ -171,6 +171,8 @@ function linkJobRowsToCustomer_(rows, chatId, via) {
     bookingId = String(bkRow.data['予約ID'] || bookingId);
     backfillBookingChat_(bkRow, chatId);
   }
+  // 現場で選んだ紹介者を、お客様が分かったところで確かめ直す（2026-12-19・FieldReferrer.gs）
+  if (typeof fieldReferralAfterLink_ === 'function') fieldReferralAfterLink_(bkRow, rows, chatId);
 
   // 撮影済み写真のキャッチアップ送信（スキャンが作業後でも届く）
   var urls = collectJobPhotoUrls_(rows);

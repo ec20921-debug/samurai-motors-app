@@ -837,6 +837,7 @@ function apiJobEnd(body, opts) {
         manualSaleId = recordManualJobSaleIfNeeded_(body, 'job_end', {
           shopId: saleShopId,
           jobId: opts.jobId || '',
+          referrerId: opts.referrerId || '',   // 現場で選んだ個人の紹介者（2026-12-19）
           linkRowIndex: opts.rowIndex || linkJobRowIndex   // 2026-10-31: 売上行の番号を作業記録「売上予約ID」に書き戻す（作業↔売上を番号で結ぶ）
         });
       }
