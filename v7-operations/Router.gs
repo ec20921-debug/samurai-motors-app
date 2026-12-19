@@ -467,6 +467,10 @@ function doPost(e) {
       case 'portal_today':
         return jsonOut(portalToday_(body));
 
+      // ── 名鑑の休暇申請を管理グループへ知らせる（LeaveNotify.gs・2026-12-19）── 通行証を確かめ、申請の行を読み直して送る
+      case 'leave_notify':
+        return jsonOut(leaveNotify_(body));
+
       // ── 日本側の入口の「みんなの場所」（PortalLocations.gs・2026-12-07）── 最後に打刻した位置。全部・経営だけ
       case 'portal_locations':
         return jsonOut(portalLocations_(body));
