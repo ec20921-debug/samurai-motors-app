@@ -17,8 +17,8 @@ const ROOT = path.join(__dirname, '..');
 
 function boot(opts) {
   opts = opts || {};
-  const log = { props: opts.props || {}, cache: opts.cache || {}, handled: [], deleted: [], opened: 0, created: [] };
-  const state = { minute: opts.minute === undefined ? 3 : opts.minute, updates: opts.updates || [], triggers: opts.triggers || [] };
+  const log = { props: opts.props || {}, cache: opts.cache || {}, handled: [], deleted: [], opened: 0, created: [], fetched: 0, released: 0 };
+  const state = { locked: !!opts.locked, minute: opts.minute === undefined ? 3 : opts.minute, updates: opts.updates || [], triggers: opts.triggers || [] };
   const RealDate = Date;
   class FakeDate extends RealDate { getMinutes() { return state.minute; } }
   const ctx = { console, Logger: { log: () => {} }, Date: FakeDate, JSON, Object, String, parseInt, isNaN, Number };
@@ -43,7 +43,11 @@ function boot(opts) {
       deleteTrigger: function(t) { __log.deleted.push(t.getHandlerFunction()); __state.triggers = __state.triggers.filter(function(f) { return f !== t.getHandlerFunction(); }); },
       newTrigger: function(fn) { __log.created.push(fn); const o = { timeBased: function() { return o; }, everyMinutes: function() { return o; }, everyHours: function() { return o; }, create: function() {} }; return o; }
     };
-    getUpdates = function() { return { ok: true, result: __state.updates }; };
+    LockService = { getUserLock: function() { return {
+      tryLock: function() { if (__state.locked) return false; __state.locked = true; return true; },
+      releaseLock: function() { __state.locked = false; __log.released++; }
+    }; } };
+    getUpdates = function() { __log.fetched++; return { ok: true, result: __state.updates }; };
     handleInternalBotUpdate = function(u) { if (u.boom) throw new Error('boom'); __log.handled.push(u.update_id); };
     maybeSendDailyReport_ = maybeSendInventoryReminder_ = maybeSendFieldVoiceRelay_ = maybeSendSnsWeekly_ = maybeSendFbWeekly_ =
     maybeSendWeeklySalesReport_ = maybeSendMonthlySalesReport_ = maybeSendTrainingFeedback_ = maybeSendStudyDigest_ =
@@ -92,17 +96,38 @@ test('同じメッセージは2回処理しない', () => {
   assert.equal(queueKeys(log).length, 0);
 });
 
-test('古い毎分トリガーを1回だけ外す。外した回は処理せず、次の5分の回で拾う', () => {
+test('古い毎分トリガーを1回だけ外す（届いた分はその回に処理する）', () => {
   const { ctx, log, state } = boot({ minute: 3, updates: [{ update_id: 41 }], triggers: ['pollInternalBot', 'processInternalQueue', 'cleanupOldProcessedIds'] });
   ctx.pollInternalBot();
   assert.deepEqual(log.deleted, ['processInternalQueue']);
   assert.deepEqual(state.triggers, ['pollInternalBot', 'cleanupOldProcessedIds']);
-  assert.deepEqual(log.handled, []);
-  assert.equal(queueKeys(log).length, 1);
+  assert.deepEqual(log.handled, [41]);
   state.updates = []; state.minute = 5;
   ctx.pollInternalBot();
-  assert.deepEqual(log.handled, [41]);
   assert.deepEqual(log.deleted, ['processInternalQueue']);
+});
+
+test('前の回がまだ動いている時は、受け取りも処理もしない（二重処理の防止）', () => {
+  const { ctx, log, state } = boot({ locked: true, minute: 5, updates: [{ update_id: 51 }], props: { 'queue_1_7': JSON.stringify({ update: { update_id: 7 }, enqueuedAt: 1 }) }, cache: { queue_trigger_gone_v1: '1' } });
+  ctx.pollInternalBot();
+  assert.equal(log.fetched, 0);
+  assert.deepEqual(log.handled, []);
+  assert.equal(log.props.poll_offset_internal, undefined);
+  ctx.processInternalQueue();   // 古いトリガーや手動の入口も同じロックで見送る
+  assert.deepEqual(log.handled, []);
+  state.locked = false;
+  ctx.pollInternalBot();
+  assert.deepEqual(log.handled.slice().sort(), [51, 7]);   // 順番はキーの並び次第（試験用の短いキーのため）
+});
+
+test('処理の途中で例外が出てもロックは返す', () => {
+  const { ctx, log, state } = boot({ updates: [{ update_id: 61 }], cache: { queue_trigger_gone_v1: '1' } });
+  ctx.enqueueInternalUpdate = function () { throw new Error('x'); };
+  ctx.pollInternalBot();
+  assert.equal(state.locked, false);
+  ctx.getUpdates = function () { throw new Error('net'); };
+  assert.throws(() => ctx.pollInternalBot());
+  assert.equal(state.locked, false);
 });
 
 test('トリガーの確認は印がある間はしない（毎分トリガー一覧を読まない）', () => {

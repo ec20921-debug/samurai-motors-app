@@ -39,14 +39,23 @@ const QUEUE_RETRY_EVERY_MIN_ = 5;
 const QUEUE_TRIGGER_GONE_CACHE_ = 'queue_trigger_gone_v1';
 
 function pollQueueTick_(hasNew) {
-  let removedNow = false;
-  try { removedNow = retireQueueTrigger_(); } catch (e) { Logger.log('⚠️ retireQueueTrigger_: ' + e); }
-  // 外した直後の回は処理しない（外す前に動き出した古いトリガーの実行と重ならないように。残りは次の「5分に1回」で拾う）
-  if (removedNow) return;
-  if (hasNew || new Date().getMinutes() % QUEUE_RETRY_EVERY_MIN_ === 0) processInternalQueue();
+  try { retireQueueTrigger_(); } catch (e) { Logger.log('⚠️ retireQueueTrigger_: ' + e); }
+  // 呼び出し元（pollInternalBot）がロックを持っているので、ここではロックを取らない
+  if (hasNew || new Date().getMinutes() % QUEUE_RETRY_EVERY_MIN_ === 0) processQueueLocked_();
 }
 
-/** 古い毎分トリガー processInternalQueue を外す。外したら true。確認は6時間に1回（CacheService の印） */
+/**
+ * 見回りと処理を1本ずつにするためのロック（2026-12-19）。
+ * 実行が1分を超えて次の回と重なった時や、古い毎分トリガーが残っている時に、同じメッセージを2回処理しないため。
+ * スクリプトロックは使わない（打刻などの処理が自分で getScriptLock を取るので、ここで持つと中で待ちになる）。
+ * 取れなければ null（その回は何もしない。届いた分は Telegram 側かキューに残り、次の回で拾う）
+ */
+function internalQueueLock_() {
+  const lock = LockService.getUserLock();
+  return lock.tryLock(0) ? lock : null;
+}
+
+/** 古い毎分トリガー processInternalQueue を外す。外したら true。確認は1時間に1回（CacheService の印） */
 function retireQueueTrigger_() {
   const cache = CacheService.getScriptCache();
   if (cache.get(QUEUE_TRIGGER_GONE_CACHE_)) return false;
@@ -54,16 +63,25 @@ function retireQueueTrigger_() {
   ScriptApp.getProjectTriggers().forEach(function(t) {
     if (t.getHandlerFunction() === 'processInternalQueue') { ScriptApp.deleteTrigger(t); removed++; }
   });
-  cache.put(QUEUE_TRIGGER_GONE_CACHE_, '1', 21600);
+  cache.put(QUEUE_TRIGGER_GONE_CACHE_, '1', 3600);
   if (removed > 0) Logger.log('🧹 古い毎分トリガー processInternalQueue を外しました: ' + removed + '本');
   return removed > 0;
 }
 
 /**
  * キューから update を取り出して処理する
- * pollInternalBot → pollQueueTick_ から呼ばれる（トリガーは無い・2026-12-19〜）、1回の実行で最大 20件
+ * 手で実行する時・古い毎分トリガーが残っている時の入口。ロックを取ってから処理する
  */
 function processInternalQueue() {
+  const lock = internalQueueLock_();
+  if (!lock) { Logger.log('⏭️ processInternalQueue: ほかの実行が処理中なので今回は見送り'); return; }
+  try { processQueueLocked_(); } finally { lock.releaseLock(); }
+}
+
+/**
+ * キューの処理の本体（ロックを持っている側から呼ぶ）。pollInternalBot → pollQueueTick_ から呼ばれる、1回の実行で最大 20件
+ */
+function processQueueLocked_() {
   const props = PropertiesService.getScriptProperties();
   const all = props.getProperties();
 

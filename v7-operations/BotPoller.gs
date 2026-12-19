@@ -31,6 +31,14 @@ function pollInternalBot() {
   // 教育アプリの記録を返す（毎日 21:00〜21:29 JST・スイッチ TRAINING_FEEDBACK_ON が '1' のときだけ・TrainingFeedback.gs）
   try { maybeSendTrainingFeedback_(); } catch (e) { Logger.log('❌ maybeSendTrainingFeedback_: ' + e); }
 
+  // 見回りと処理は1本ずつ（実行が長引いて次の回と重なった時に、同じメッセージを2回積んだり処理したりしない・2026-12-19）
+  const lock = internalQueueLock_();
+  if (!lock) { Logger.log('⏭️ pollInternalBot: 前の回がまだ動いているので今回は見送り'); return; }
+  try { pollInternalFetch_(); } finally { lock.releaseLock(); }
+}
+
+/** Telegram から受け取ってキューに積み、続けて処理する（ロックを持っている pollInternalBot から呼ぶ） */
+function pollInternalFetch_() {
   const props = PropertiesService.getScriptProperties();
   const offsetKey = STORAGE_KEYS.POLL_OFFSET_PREFIX + BOT_TYPE.INTERNAL;
   const offset = parseInt(props.getProperty(offsetKey) || '0', 10);

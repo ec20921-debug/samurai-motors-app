@@ -51,6 +51,7 @@ cd "C:/Users/drymp/dev/samurai-motors-app/v7-operations"
 
 - v7 の `Setup.gs` / `SetupProperties.gs` / `GetGroupId.gs` / `WebhookSetup.gs` は **`.claspignore` で除外**（リモート GAS に残さない。肥大化防止）
 - v7-operations の `Setup.gs` は本番ファイル扱い（毎回 push される）
+- **勤務Bot のトリガー（2026-12-19〜）**: `processInternalQueue` の毎分トリガーは無い（`pollInternalBot` の中で処理する。残っていれば自動で外れる）。**それより前の版のコードへ戻す時は、戻した直後に GAS エディタで `setupInternalBotTriggers` を実行する**（実行しないと、届いたメッセージが処理されないまま貯まる）
 - `.txt` ペアファイルは廃止（`.claspignore` でも除外、ローカルにも置かない）
 - ⚠️ **既知の除外漏れ（2026-07-03 検出・未対応）**: `Setup_CampaignBooking.gs` / `Setup_MenuV2.gs` / `Setup_MenuV3.gs` / `Migration_ServiceType.gs` が push 対象に残っている。整理する場合は .claspignore 追記＋リモート GAS 側からの削除をセットで行うこと
 
