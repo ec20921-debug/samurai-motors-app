@@ -283,3 +283,51 @@ test('1台目の書き戻しが失敗していても、次の毎時シンクで2
   assert.equal(t.appended.length, 2);
   assert.notEqual(rows[1][JOB_HEADERS.indexOf('売上予約ID')], rows[2][JOB_HEADERS.indexOf('売上予約ID')]);
 });
+
+// ── 2026-12-19: 毎時シンクは、7日以内に終わった最初の行から下だけを全部の列で読む（自動実行の時間を減らす） ──
+// 読んだ範囲を数えるシート（getRange(行, 列, 行数, 列数).getValues() の引数を残す）
+function countReads(ctx) {
+  const jobs = ctx.getSheet('作業記録'), ranges = [];
+  const orig = jobs.getRange;
+  jobs.getRange = (r, c, nr, nc) => { const x = orig(r, c, nr, nc); return { getValues: () => { ranges.push([r, c, nr, nc]); return x.getValues(); }, getValue: x.getValue }; };
+  return ranges;
+}
+// 古い行（完了時刻が30日前）。料金もあり予約IDも空だが、期限より前なので今までも対象外
+function oldJobRow(i) {
+  const end = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  return ['JOB-OLD-' + i, '', '完了', new Date(end.getTime() - 600000), end, 'テスト', 10, 'aba', '{}', '', ''];
+}
+
+test('毎時シンク: 古い行は全部の列では読まない。計上する行と、作業記録へ書き戻す行番号は今までどおり', () => {
+  const olds = Array.from({ length: 40 }, (_, i) => oldJobRow(i));
+  const fresh = jobRow('JOB-NEW', 15, { payment_type: 'aba' }); fresh[7] = 'aba';
+  const { ctx, appended, updated } = loadV7(olds.concat([fresh, oldJobRow(99)]));
+  const ranges = countReads(ctx);
+  assert.equal(ctx.syncMissingManualJobSales(), 1);
+  assert.equal(appended.length, 1);
+  // 見出し1行＋古い40行の次＝42行目が JOB-NEW。売上予約ID はその行に書く
+  const link = updated.filter((u) => u.sheet === '作業記録');
+  assert.equal(link.length, 1); assert.equal(link[0].row, 42); assert.equal(link[0]['売上予約ID'], appended[0]['予約ID']);
+  // 全部の列で読んだのは 42 行目から下の2行だけ（42行ぶんを全列では読んでいない）
+  const wide = ranges.filter((r) => r[3] === JOB_HEADERS.length && r[0] >= 2);
+  assert.deepEqual(wide, [[42, 1, 2, JOB_HEADERS.length]]);
+  assert.ok(ranges.some((r) => r[0] === 2 && r[1] === JOB_HEADERS.indexOf('完了時刻') + 1 && r[2] === 42 && r[3] === 1), '先に完了時刻の列だけ読む');
+});
+
+test('毎時シンク: 7日以内に終わった行が無ければ、完了時刻の列だけ読んで終わる（何も計上しない）', () => {
+  const { ctx, appended } = loadV7(Array.from({ length: 25 }, (_, i) => oldJobRow(i)));
+  const ranges = countReads(ctx);
+  assert.equal(ctx.syncMissingManualJobSales(), 0);
+  assert.equal(appended.length, 0);
+  assert.equal(ranges.filter((r) => r[3] === JOB_HEADERS.length && r[0] >= 2).length, 0);
+});
+
+test('毎時シンク: 完了時刻が文字の行・空の行が混じっていても、今までと同じ行を計上する', () => {
+  const blank = oldJobRow(1); blank[4] = '';
+  const text = jobRow('JOB-TXT', 12, { payment_type: 'aba' }); text[7] = 'aba'; text[4] = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+  const working = ['JOB-WORK', '', '作業中', new Date(), '', 'テスト', '', '', '{}', '', ''];
+  const { ctx, appended, updated } = loadV7([blank, oldJobRow(2), working, text]);
+  assert.equal(ctx.syncMissingManualJobSales(), 1);
+  assert.equal(appended.length, 1);
+  assert.equal(updated.filter((u) => u.sheet === '作業記録')[0].row, 5);
+});

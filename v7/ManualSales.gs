@@ -420,8 +420,13 @@ function syncMissingManualJobSales() {
       }
     }
 
-    var rows = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
     var cutoff = new Date(new Date().getTime() - MANUAL_SALES_SYNC_LOOKBACK_DAYS_ * 24 * 60 * 60 * 1000);
+    // 2026-12-19: 自動実行の時間を減らす。先に「完了時刻」の列だけを読み、期限（7日）以内に終わった最初の行から下だけを
+    //   全部の列で読む（長い v2記録(JSON) を毎時ぜんぶの行で読まない）。それより上は「完了時刻が無い・期限より前」の行だけ＝
+    //   下の判定で必ず外れる行なので、計上する行・書く値は変わらない。期限以内の行が1つも無ければ、ここで終わる
+    var firstRow = manualSalesSyncFirstRow_(sheet, idx['完了時刻'] + 1, lastRow, cutoff);
+    if (!firstRow) return 0;
+    var rows = sheet.getRange(firstRow, 1, lastRow - firstRow + 1, lastCol).getValues();
     var count = 0;
     // 2026-10-31: 「売上予約ID」が書いてある行は、その予約がまだあれば計上済み（管理者メモの走査を省く）。
     //   売上行を手で消していたら（番号の行き先が無い）従来どおり見直す
@@ -489,7 +494,7 @@ function syncMissingManualJobSales() {
         chatId: linkedChat,
         paymentType: payTypeCell,
         v2: v2End   // 定価・店の率（2026-10-25）
-      }, 'hourly_sync:' + jobId, { shopId: shopCell, jobId: jobId, linkRowIndex: ri + 2, referrerId: syncReferrerOf_(idx['v2記録(JSON)'] !== undefined ? r[idx['v2記録(JSON)']] : '') });   // 2026-10-31: 作業↔売上を番号で結ぶ（rows は2行目から・ジョブIDを確かめて書く）
+      }, 'hourly_sync:' + jobId, { shopId: shopCell, jobId: jobId, linkRowIndex: firstRow + ri, referrerId: syncReferrerOf_(idx['v2記録(JSON)'] !== undefined ? r[idx['v2記録(JSON)']] : '') });   // 2026-10-31: 作業↔売上を番号で結ぶ（rows は firstRow 行目から・ジョブIDを確かめて書く）
       if (created) count++;
     });
 
@@ -499,6 +504,22 @@ function syncMissingManualJobSales() {
     Logger.log('❌ syncMissingManualJobSales error: ' + err + ' stack=' + (err.stack || ''));
     return 0;
   }
+}
+
+/**
+ * 「完了時刻」が期限（cutoff）以内の、いちばん上の行番号。1つも無ければ 0（2026-12-19）
+ * 列を1本だけ読む。完了時刻の読み方は本体（syncMissingManualJobSales）と同じ
+ */
+function manualSalesSyncFirstRow_(sheet, finCol, lastRow, cutoff) {
+  var fins = sheet.getRange(2, finCol, lastRow - 1, 1).getValues();
+  for (var i = 0; i < fins.length; i++) {
+    var fin = fins[i][0];
+    if (!(fin instanceof Date)) fin = fin ? new Date(fin) : null;
+    if (!fin || isNaN(fin.getTime())) continue;
+    if (fin < cutoff) continue;
+    return i + 2;
+  }
+  return 0;
 }
 
 /**

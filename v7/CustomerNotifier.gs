@@ -52,11 +52,16 @@ function send1HourReminders() {
   const lowerMs = now.getTime() + 45 * 60 * 1000;   // 45分後
   const upperMs = now.getTime() + 75 * 60 * 1000;   // 75分後
 
-  const data = sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn()).getValues();
+  // 2026-12-19: 自動実行の時間を減らす。先に「予約日」の列だけを読み、今日の予約がある行の範囲だけを全部の列で読む
+  //   （15分ごとに予約タブの全行・全列を読まない）。範囲の外は「予約日が今日ではない」行だけ＝下の判定で必ず外れる行なので、
+  //   リマインドが届く時刻・相手・文面は変わらない。今日の予約が1件も無ければ、ここで終わる
+  const span = reminderTodaySpan_(sheet, headers['予約日'] || 1, lastRow, tz, todayStr);
+  if (!span) return;
+  const data = sheet.getRange(span.first, 1, span.last - span.first + 1, sheet.getLastColumn()).getValues();
 
   let sentCount = 0;
   data.forEach(function(row, idx) {
-    const rowIndex = idx + 2;
+    const rowIndex = idx + span.first;
     const status   = String(row[(headers['進行状態'] || 1) - 1] || '');
     const dateStr  = formatBookingDateCell_(row[(headers['予約日'] || 1) - 1], tz);
     // 2026-05-20 fix: スプレッドシートの時刻セルが Date オブジェクト(1899-12-30 ベース)の
@@ -325,6 +330,21 @@ function setupCustomerNotifierTriggers() {
 // ============================================================
 // 内部ヘルパー
 // ============================================================
+
+/**
+ * 「予約日」が今日の行の範囲（最初と最後の行番号）。1件も無ければ null（2026-12-19）
+ * 列を1本だけ読む。日付の読み方は本体と同じ formatBookingDateCell_
+ */
+function reminderTodaySpan_(sheet, dateCol, lastRow, tz, todayStr) {
+  const dates = sheet.getRange(2, dateCol, lastRow - 1, 1).getValues();
+  let first = 0, last = 0;
+  for (let i = 0; i < dates.length; i++) {
+    if (formatBookingDateCell_(dates[i][0], tz) !== todayStr) continue;
+    if (!first) first = i + 2;
+    last = i + 2;
+  }
+  return first ? { first: first, last: last } : null;
+}
 
 /**
  * 予約日セルを 'yyyy-MM-dd' に正規化(Asia/Phnom_Penh)
