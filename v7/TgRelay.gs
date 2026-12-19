@@ -37,11 +37,27 @@ var TG_RELAY_WATCH_EVERY_SEC_ = 4 * 60;   // webhook の状態を見る間隔（
 var TG_RELAY_PING_EVERY_SEC_ = 60 * 60;   // 受付の health を呼ぶ間隔
 var TG_RELAY_ERROR_WINDOW_SEC_ = 10 * 60; // この時間内に配達の失敗があれば「怪しい」
 var TG_RELAY_LOG_ = '📡 TgRelay: ';
+// 2026-12-19: 同じ実行の中で何度も読む時の使い回し（1回の見回りで状態と設定を合わせて20回前後 Script Properties から読んでいた）。
+//   GAS のグローバル変数は実行ごとに作り直されるので、ほかの実行には持ち越さない。長い実行の中で古い値を使い続けないよう
+//   TG_RELAY_MEMO_MS_ を過ぎたら読み直す。状態を書いた時は必ず捨てる（tgRelaySaveState_）
+var TG_RELAY_MEMO_MS_ = 10 * 1000;
+var __tgRelayStateMemo_ = null;   // { at: ミリ秒, raw: Script Properties の文字列（無ければ null） }
+var __tgRelayCfgMemo_ = null;     // { at: ミリ秒, cfg: 設定 | null }
 
 // ====== 設定と状態 ======
 
 /** 設定（3つ揃っていなければ null = 仕組みを止める） */
 function tgRelayConfig_() {
+  var now = Date.now();
+  if (__tgRelayCfgMemo_ && now - __tgRelayCfgMemo_.at < TG_RELAY_MEMO_MS_) return __tgRelayCfgMemo_.cfg;
+  var cfg = tgRelayConfigRead_();
+  // 読めなかった時（例外）はおぼえない＝次も読みに行く。「設定が無い」(null) はおぼえる（1つの実行の中の話）
+  if (cfg !== undefined) __tgRelayCfgMemo_ = { at: now, cfg: cfg };
+  return cfg || null;
+}
+
+/** Script Properties から設定を読む。揃っていなければ null・読めなければ undefined */
+function tgRelayConfigRead_() {
   try {
     var p = PropertiesService.getScriptProperties();
     var url = String(p.getProperty('TG_RELAY_URL') || '').trim().replace(/\/+$/, '');
@@ -53,13 +69,20 @@ function tgRelayConfig_() {
     return { url: url, key: key, secret: secret };
   } catch (e) {
     Logger.log(TG_RELAY_LOG_ + 'config ' + e);
-    return null;
+    return undefined;
   }
 }
 
+/** 状態。呼ぶたびに新しいオブジェクトを返す（呼び元が書き換えても、使い回しの元は変わらない） */
 function tgRelayState_() {
   try {
-    var raw = PropertiesService.getScriptProperties().getProperty(TG_RELAY_STATE_KEY_);
+    var now = Date.now(), raw;
+    if (__tgRelayStateMemo_ && now - __tgRelayStateMemo_.at < TG_RELAY_MEMO_MS_) {
+      raw = __tgRelayStateMemo_.raw;
+    } else {
+      raw = PropertiesService.getScriptProperties().getProperty(TG_RELAY_STATE_KEY_);
+      __tgRelayStateMemo_ = { at: now, raw: raw };   // 読めなかった時（例外）はここに来ない＝おぼえない
+    }
     var s = raw ? JSON.parse(raw) : {};
     return (s && typeof s === 'object') ? s : {};
   } catch (e) {
@@ -67,10 +90,23 @@ function tgRelayState_() {
   }
 }
 
+/** 状態を書く。使い回しは書く前に捨てる（書けなかった時も古い値を使い続けない） */
+function tgRelaySaveState_(s) {
+  __tgRelayStateMemo_ = null;
+  PropertiesService.getScriptProperties().setProperty(TG_RELAY_STATE_KEY_, JSON.stringify(s));
+}
+
+/** 使い回しを捨てる（次に読む時は Script Properties から） */
+function tgRelayMemoClear_() {
+  __tgRelayStateMemo_ = null;
+  __tgRelayCfgMemo_ = null;
+}
+
 function tgRelaySetMode_(botType, mode) {
+  __tgRelayStateMemo_ = null;   // 書く直前は必ず読み直す（ほかの実行が書いた分を消さない）
   var s = tgRelayState_();
   s[botType] = mode;
-  PropertiesService.getScriptProperties().setProperty(TG_RELAY_STATE_KEY_, JSON.stringify(s));
+  tgRelaySaveState_(s);
 }
 
 function tgRelayValidBot_(botType) {
@@ -258,19 +294,20 @@ function tgRelayPing_(cfg) {
  */
 function tgRelayFallback_(botType, reason) {
   var del = callTelegramApi(botType, 'deleteWebhook', { drop_pending_updates: false });
+  __tgRelayStateMemo_ = null;   // 書く直前は必ず読み直す（Telegram を待つ間に、ほかの実行が書いた分を消さない）
   var s = tgRelayState_();
   s.pendingFallback = s.pendingFallback || {};
   if (!del || !del.ok) {
     var first = !s.pendingFallback[botType];
     s.pendingFallback[botType] = reason;
-    PropertiesService.getScriptProperties().setProperty(TG_RELAY_STATE_KEY_, JSON.stringify(s));
+    tgRelaySaveState_(s);
     Logger.log(TG_RELAY_LOG_ + botType + ' webhook を外せなかった（次の1分でやり直す）: ' + JSON.stringify(del));
     if (first) tgRelayNotify_(botType, '⚠️ ' + tgRelayBotName_(botType) + 'の受付（Supabase）に問題があり、1分ごとに戻そうとしていますが、Telegram が応じません。毎分やり直しています。\n理由: ' + reason);
     return false;
   }
   delete s.pendingFallback[botType];
   s[botType] = 'poll';
-  PropertiesService.getScriptProperties().setProperty(TG_RELAY_STATE_KEY_, JSON.stringify(s));
+  tgRelaySaveState_(s);
   Logger.log(TG_RELAY_LOG_ + botType + ' → 1分ごとに戻した: ' + reason);
   tgRelayNotify_(botType,
     '⚠️ ' + tgRelayBotName_(botType) + 'の受付（Supabase）を止めて、1分ごとの受け取りに戻しました\n' +
@@ -317,10 +354,11 @@ function tgRelayDisable_(botType) {
   if (!tgRelayValidBot_(botType)) throw new Error('botType が違います: ' + botType);
   var res = callTelegramApi(botType, 'deleteWebhook', { drop_pending_updates: false });
   if (!res || !res.ok) throw new Error('deleteWebhook に失敗しました（もう一度実行してください）: ' + JSON.stringify(res));
+  __tgRelayStateMemo_ = null;   // 書く直前は必ず読み直す
   var s = tgRelayState_();
   s[botType] = 'poll';
   if (s.pendingFallback) delete s.pendingFallback[botType];
-  PropertiesService.getScriptProperties().setProperty(TG_RELAY_STATE_KEY_, JSON.stringify(s));
+  tgRelaySaveState_(s);
   Logger.log('↩️ ' + botType + ' を1分ごとに戻しました');
   // 見回りが5分ごとになっていたら、すぐ毎分に戻す（PollCadence.gs。次の見回りを待たない）
   try { if (typeof pollCadenceSync_ === 'function') pollCadenceSync_(); } catch (e) { Logger.log(TG_RELAY_LOG_ + 'pollCadenceSync_ ' + e); }
