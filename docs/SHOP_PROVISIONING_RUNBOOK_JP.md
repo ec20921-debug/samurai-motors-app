@@ -34,7 +34,7 @@
    - キー: `BOT_TOKEN_BOOKING` ／ 値: 予約Botのトークン（v7側と同じもの）
    - ⚠️ トークンはチャット・シート・コードに書かない。Script Properties 直接入力のみ
 3. （Bot名が既定と違う場合）Script Properties `SHOP_BOOKING_BOT_USERNAME` を設定
-4. `installShopMonthlyReportTrigger()` を実行（毎月1日10時にレポート送信）
+4. 月次の専用トリガーは要らない（2026-12-19〜 毎時の `hourlyTaskScheduler` が、毎月1日の日本時間10時台に `sendShopMonthlyReports()` を動かす。1日に動かなければ5日までに追いつく）
 
 **v7側のデプロイ**（ShopRouting.gs / BookingBot.gs 変更の反映）:
 ```
@@ -160,7 +160,7 @@ Daisuke「お店、車屋提携、個人提携みたいな感じがこれから�
    - 営業ボード「🙋 個人提携」タブ（1時間ごと・見るだけ）で、本人登録の状態・チラシの版と最後に送った日・配分・流入と紹介料を一覧できる。入力は店マスターだけ（§2.8）
    - 店マスターの列（紹介割引率・本人chat_id・紹介チラシURL・本人の名前（Telegram）・本人登録日時・本人登録リンク）は、無ければ v7-operations が末尾に足す（IndividualPartnerOps.gs `INDIVIDUAL_PARTNER_MASTER_COLS`）
 
-**毎月の流れ**: 毎月1日 10時の `sendShopMonthlyReports()` が、①予約タブ「紹介元shop_id」が個人提携で 作業完了・清算済み の予約をコミッション台帳へ記帳（集金者=当社・未払い・「予約ID」列で重複防止）②グループへ月報（グループの言語・英語＋クメール語が標準）（件数・売上・紹介料・支払い予定。前月より前の未払いも含む）→ 10日までに ABA で払い、台帳を「支払済み」にする。記帳に失敗した月は個人提携へは送らず管理グループに出る → 原因を直し、`syncIndividualPartnerCommissionsNow()` のあと `sendIndividualPartnerReportsNow()` を手で実行（個人提携のグループにだけ送る。`sendShopMonthlyReports()` を回すと車屋にも二重に届く）
+**毎月の流れ**（2026-12-19〜 個人の紹介者のグループには、月次レポートの代わりに「お支払いのご案内」〈件数・施工・合計・10日まで・ABA の QR のお願い〉を送る。払うものが無い月は送らない）: 毎月1日 10時の `sendShopMonthlyReports()` が、①予約タブ「紹介元shop_id」が個人提携で 作業完了・清算済み の予約をコミッション台帳へ記帳（集金者=当社・未払い・「予約ID」列で重複防止）②グループへ月報（グループの言語・英語＋クメール語が標準）（件数・売上・紹介料・支払い予定。前月より前の未払いも含む）→ 10日までに ABA で払い、台帳を「支払済み」にする。記帳に失敗した月は個人提携へは送らず管理グループに出る → 原因を直し、`syncIndividualPartnerCommissionsNow()` のあと `sendIndividualPartnerReportsNow()` を手で実行（個人提携のグループにだけ送る。`sendShopMonthlyReports()` を回すと車屋にも二重に届く）
 - 関連ファイル: v7/IndividualPartner.gs（判定・予約の通知・文面）/ v7-operations/IndividualPartnerOps.gs（記帳・月報の文面）。あいさつ文は両方にあるので、直すときは両方を直す
 - お客様向けの一言（歓迎文）のクメール語は Panha 校閲（provisional・Run Kosal 確認待ち）
 

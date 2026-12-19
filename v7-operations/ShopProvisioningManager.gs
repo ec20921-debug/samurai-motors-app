@@ -587,7 +587,52 @@ function sendViaBookingBot_(token, chatId, text) {
 }
 
 /**
- * 月次レポートのトリガーを設定（毎月1日 10時・冪等）
+ * 毎月1回、提携先の月次を動かす（毎時の hourlyTaskScheduler から・2026-12-19）。
+ * 専用のトリガーが本番に登録されていなかった（月次が一度も自動で動いていなかった）ため、動いている毎時処理に乗せた。
+ * 1日の日本時間10時以降。1日に動かなかった時は5日までに追いつく（支払いは10日まで）
+ * @return {boolean} 今回動かしたか
+ */
+function maybeRunMonthlyPartnerReports_(now) {
+  precheckPartnerMonthly_(now);
+  var day = Number(Utilities.formatDate(now, 'Asia/Tokyo', 'd'));
+  var hour = Number(Utilities.formatDate(now, 'Asia/Tokyo', 'H'));
+  if (day > 5 || hour < 10 || hour > 20) return false;
+  var ym = Utilities.formatDate(now, 'Asia/Tokyo', 'yyyy-MM');
+  var sp = PropertiesService.getScriptProperties();
+  if (sp.getProperty('PARTNER_MONTHLY_RUN') === ym) return false;
+  sp.setProperty('PARTNER_MONTHLY_RUN', ym);   // 先に印。途中で失敗しても、まとめが毎時くり返し届かないように
+  try {
+    sendShopMonthlyReports();
+  } catch (err) {
+    Logger.log('⚠️ 提携先の月次に失敗: ' + err);
+    var cfg = getConfig();
+    var opts = { disable_web_page_preview: true };
+    if (cfg.adminPartnerThreadId) opts.message_thread_id = Number(cfg.adminPartnerThreadId);
+    sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId, '⚠️ 提携先の月次（紹介料の集計とお支払いのご案内）が途中で止まりました: ' + err +
+      '\n→ 原因を直し、sendShopMonthlyReports を手で実行してください（案内を送った紹介者には二重に送りません）', opts);
+  }
+  return true;
+}
+
+/** 案内を送る予約Botの鍵が業務Bot側にあるか、月に1回だけ先に確かめる（有る・無いだけを見る。無ければ管理グループへ・2026-12-19） */
+function precheckPartnerMonthly_(now) {
+  var sp = PropertiesService.getScriptProperties();
+  var ym = Utilities.formatDate(now, 'Asia/Tokyo', 'yyyy-MM');
+  if (sp.getProperty('PARTNER_MONTHLY_PRECHECK') === ym) return;
+  sp.setProperty('PARTNER_MONTHLY_PRECHECK', ym);
+  if (getShopProvProps_().bookingBotToken) { Logger.log('✅ 提携先の月次: 予約Botの鍵あり'); return; }
+  Logger.log('⚠️ 提携先の月次: 予約Botの鍵が業務Bot側にありません');
+  try {
+    sendMessage(BOT_TYPE.INTERNAL, getConfig().adminGroupId, '⚠️ 毎月1日の「紹介料のお支払いのご案内」を送るための予約Botの鍵が、業務Bot側に入っていません。\n' +
+      '→ 業務Botのスクリプト プロパティ BOT_TOKEN_BOOKING に、予約Botと同じ鍵を入れてください（Daisuke・鍵はチャットに書かない）', {});
+  } catch (err) {
+    Logger.log('⚠️ 鍵の点検の通知に失敗: ' + err);
+  }
+}
+
+/**
+ * 月次の専用トリガーを設定（毎月1日 10時・冪等）。
+ * 2026-12-19〜 使わない（上の maybeRunMonthlyPartnerReports_ が動かす）。登録すると管理グループのまとめが2回届く
  */
 function installShopMonthlyReportTrigger() {
   ScriptApp.getProjectTriggers().forEach(function(t) {

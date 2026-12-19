@@ -102,3 +102,32 @@ test('グループがつながっていない紹介者に払うものがある�
   const log = run(false, { owed: { 'SHOP-NEW': 9 } });
   assert.match(log.adminSends[0], /⚠️ New Person: 紹介料の未払い9\.00\$/);
 });
+
+test('毎月の自動実行（毎時処理から）: 1〜5日の日本時間10〜20時に月1回だけ・失敗は管理グループへ知らせる', () => {
+  const ctx = { console, Logger: { log: () => {} } };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'v7-operations', 'ShopProvisioningManager.gs'), 'utf8'), ctx);
+  const props = {}, sent = []; let runs = 0, fail = false;
+  ctx.PropertiesService = { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) };
+  ctx.Utilities = { formatDate: (d, tz, f) => { const j = new Date(d.getTime() + 9 * 3600e3).toISOString(); return f === 'd' ? String(Number(j.slice(8, 10))) : f === 'H' ? String(Number(j.slice(11, 13))) : j.slice(0, 7); } };
+  ctx.BOT_TYPE = { INTERNAL: 'internal' };
+  ctx.getConfig = () => ({ adminGroupId: 'admin' });
+  ctx.sendMessage = (b, c, t) => { sent.push(t); };
+  ctx.sendShopMonthlyReports = () => { runs++; if (fail) throw new Error('テスト'); };
+  const at0 = new Date('2026-12-19T12:00:00+09:00');
+  ctx.maybeRunMonthlyPartnerReports_(at0); ctx.maybeRunMonthlyPartnerReports_(at0);
+  assert.equal(sent.length, 1);   // 鍵が無い時の知らせは月に1回
+  assert.match(sent[0], /鍵が、業務Bot側に入っていません/);
+  props.BOT_TOKEN_BOOKING = 'dummy'; sent.length = 0;
+  const at = (jst) => ctx.maybeRunMonthlyPartnerReports_(new Date(jst + '+09:00'));
+  assert.equal(at('2026-12-31T23:00:00'), false);
+  assert.equal(at('2027-01-01T09:59:00'), false);
+  assert.equal(at('2027-01-01T10:05:00'), true);
+  assert.equal(at('2027-01-01T11:05:00'), false);
+  assert.equal(at('2027-01-06T10:05:00'), false);
+  assert.equal(runs, 1);
+  fail = true;
+  assert.equal(at('2027-02-03T15:00:00'), true);   // 1日に動かなかった月は5日までに追いつく
+  assert.equal(at('2027-02-03T16:00:00'), false);
+  assert.match(sent[0], /途中で止まりました/);
+});
