@@ -289,7 +289,21 @@ function recordManualJobSaleIfNeeded_(body, sourceAction, opts) {
         Utilities.formatDate(startDate, tz, 'yyyy-MM-dd'), tz, 'yyyy-MM-dd');
 
       // 2026-10-26: 個人提携の紹介のお客様（QR連携済み）は紹介元を残す（紹介料の月次集計・v7-operations/IndividualPartnerOps.gs）
-      var indivRef = (!shopPays && linkedChatId && typeof individualReferralFor_ === 'function') ? individualReferralFor_(linkedChatId) : '';
+      // 2026-12-19: 現場アプリで選んだ紹介者も使う（お客様が読む QR を1回にする・FieldReferrer.gs）。失敗しても売上は書く
+      var indivRef = '', refNote = '';
+      if (!shopPays) {
+        try {
+          if (opts.referrerId && typeof fieldReferralForSale_ === 'function') {
+            var picked = fieldReferralForSale_(linkedChatId, opts.referrerId);
+            indivRef = picked.ref; refNote = picked.note;
+          } else if (linkedChatId && typeof individualReferralFor_ === 'function') {
+            indivRef = individualReferralFor_(linkedChatId);
+          }
+        } catch (eRef) {
+          Logger.log('⚠️ 紹介元を決められず、空のまま計上: ' + eRef);
+          refNote = '紹介元を記録できませんでした。予約タブの「紹介元shop_id」と「紹介料率(%)」を確認してください';
+        }
+      }
       var manualRow = {
         '予約ID':         newBookingId,
         '顧客ID':         linkedCustomerId,
@@ -325,6 +339,7 @@ function recordManualJobSaleIfNeeded_(body, sourceAction, opts) {
       // 予約した時（記録した時）の紹介料率を写す（配分を月の途中で変えても率が変わらない・2026-10-27 ReferralAttribution.gs）
       var indivInfo = (indivRef && typeof individualPartnerInfo_ === 'function') ? individualPartnerInfo_(indivRef) : null;
       if (indivInfo) manualRow[BOOKING_REFERRAL_RATE_COL] = indivInfo.rate;
+      var refText = (indivInfo ? '\n🤝 紹介: ' + indivInfo.name + '（' + indivInfo.rate + '%）' : '') + (refNote ? '\nℹ️ ' + refNote : '');
       appendRow(SHEET_NAMES.BOOKINGS, manualRow);
 
       // 管理者通知（best-effort）
@@ -338,7 +353,7 @@ function recordManualJobSaleIfNeeded_(body, sourceAction, opts) {
               (agreed ? '・お店と決めた金額' : listPrice > amount ? '・定価 $' + listPrice + (shopRate ? '・お店 ' + shopRate + '%' : '') : '') + '）'
             : '（清算済み）') + '\n' +
           '👤 ' + (name || '-') +
-          (carModel ? ' / ' + carModel : '') + (plate ? ' / ' + plate : '') +
+          (carModel ? ' / ' + carModel : '') + (plate ? ' / ' + plate : '') + refText +
           // 2台のスマホで同じ車を別々に記録した時は二重になるので、人が見て気づけるようにする（2026-12-18）
           (secondCar ? '\n⚠️ 同じ日・同じ車種・同じ金額の売上がもう1件あります（ナンバー未入力）。別の車ならこのままで大丈夫です。同じ車を2回記録していたら二重です。行は消さずに（毎時の見直しで戻ります）システム担当へ知らせてください' : '');
         sendMessage(BOT_TYPE.BOOKING, cfg.adminGroupId, text, {});
@@ -474,7 +489,7 @@ function syncMissingManualJobSales() {
         chatId: linkedChat,
         paymentType: payTypeCell,
         v2: v2End   // 定価・店の率（2026-10-25）
-      }, 'hourly_sync:' + jobId, { shopId: shopCell, jobId: jobId, linkRowIndex: ri + 2 });   // 2026-10-31: 作業↔売上を番号で結ぶ（rows は2行目から・ジョブIDを確かめて書く）
+      }, 'hourly_sync:' + jobId, { shopId: shopCell, jobId: jobId, linkRowIndex: ri + 2, referrerId: syncReferrerOf_(idx['v2記録(JSON)'] !== undefined ? r[idx['v2記録(JSON)']] : '') });   // 2026-10-31: 作業↔売上を番号で結ぶ（rows は2行目から・ジョブIDを確かめて書く）
       if (created) count++;
     });
 
@@ -497,6 +512,13 @@ function syncV2EndOf_(cell) {
     var e = (o && o.end) || {};
     return { list_price: e.list_price, shop_rate: e.shop_rate, payment_type: e.payment_type, price_mode: e.price_mode };
   } catch (err) { return {}; }
+}
+
+/** 作業記録「v2記録(JSON)」から、現場で選んだ個人の紹介者（2026-12-19・FieldReferrer.gs）。無い・読めない時は '' */
+function syncReferrerOf_(cell) {
+  try {
+    return typeof fieldReferrerFromV2_ === 'function' ? fieldReferrerFromV2_(JSON.parse(String(cell || '{}'))) : '';
+  } catch (err) { return ''; }
 }
 
 /**

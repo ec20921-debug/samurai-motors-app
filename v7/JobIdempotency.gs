@@ -333,9 +333,11 @@ function apiJobEndV2(body) {
   var lastChanceEnd = jobBumpTries_('end', cid);
   // 作業開始で選んだ店（2026-10-25）。After の同報先にだけ使う。作業終了の再送で上書きされる「提携店ID」列ではなく
   // v2記録(JSON) の start.shop_id を確かめ直して使う
-  var startShop = '', startRes = null;
+  var startShop = '', startRes = null, referrerId = '';
   try {
     var startV2 = JSON.parse(String(row.data['v2記録(JSON)'] || '{}')).start || {};
+    // 現場で選んだ個人の紹介者（2026-12-19・FieldReferrer.gs）。売上行の紹介元にだけ使う
+    if (!body.bookingId && typeof fieldReferrerFromV2_ === 'function') referrerId = fieldReferrerFromV2_({ start: startV2, end: body.v2 || {} });
     if (startV2.shop_id && !body.bookingId && typeof validFieldShopId_ === 'function') startShop = validFieldShopId_(startV2.shop_id);
     // 始める前に選んだレジデンス等（2026-10-31）。After をその提携先グループへ送るのにだけ使う
     // 開始の v2 にレジデンスが読めない時だけ、終了に付けた控え（v2.residence_id）を使う
@@ -353,7 +355,8 @@ function apiJobEndV2(body) {
   var res;
   try {
     res = apiJobEnd(body, { rowIndex: row.rowIndex, jobId: jobId, rowData: row.data, cid: cid, lastChance: lastChanceEnd,
-                            fieldShopId: fieldShop, startShopId: startShop, fieldResidence: startRes, prePhotos: preEnd });
+                            fieldShopId: fieldShop, startShopId: startShop, fieldResidence: startRes, prePhotos: preEnd,
+                            referrerId: referrerId });
   } catch (e) {
     res = { status: 'error', message: String(e) };
   }
@@ -361,6 +364,10 @@ function apiJobEndV2(body) {
     jobFlagNeedsCheck_(row.rowIndex, row.data['v2記録(JSON)'], 'end', res);
   }
   if (res && res.status === 'ok') {
+    // 無料の作業は売上行が無いので、選んだ紹介者をここでお客様に付ける（次に来た時のため・2026-12-19・FieldReferrer.gs）
+    if (referrerId && !(Number(body.amount) > 0)) {
+      try { var freeChat = String(row.data['顧客チャットID'] || ''); if (freeChat) fieldReferralForSale_(freeChat, referrerId); } catch (eRef) { Logger.log('⚠️ 紹介元（無料の作業）: ' + eRef); }
+    }
     try { updateRow(SHEET_NAMES.JOBS, row.rowIndex, { '終了配信日時': new Date() }); } catch (e2) {
       Logger.log('⚠️ 終了配信日時の記録失敗: ' + e2);
     }
