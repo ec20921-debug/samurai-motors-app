@@ -33,7 +33,7 @@
  */
 
 var TG_RELAY_STATE_KEY_ = 'tg_relay_state_v1';
-var TG_RELAY_WATCH_EVERY_SEC_ = 5 * 60;   // webhook の状態を見る間隔
+var TG_RELAY_WATCH_EVERY_SEC_ = 4 * 60;   // webhook の状態を見る間隔（見回りが5分ごとの時に、1回おきに飛ばさないよう5分より短くする・2026-12-19）
 var TG_RELAY_PING_EVERY_SEC_ = 60 * 60;   // 受付の health を呼ぶ間隔
 var TG_RELAY_ERROR_WINDOW_SEC_ = 10 * 60; // この時間内に配達の失敗があれば「怪しい」
 var TG_RELAY_LOG_ = '📡 TgRelay: ';
@@ -322,6 +322,8 @@ function tgRelayDisable_(botType) {
   if (s.pendingFallback) delete s.pendingFallback[botType];
   PropertiesService.getScriptProperties().setProperty(TG_RELAY_STATE_KEY_, JSON.stringify(s));
   Logger.log('↩️ ' + botType + ' を1分ごとに戻しました');
+  // 見回りが5分ごとになっていたら、すぐ毎分に戻す（PollCadence.gs。次の見回りを待たない）
+  try { if (typeof pollCadenceSync_ === 'function') pollCadenceSync_(); } catch (e) { Logger.log(TG_RELAY_LOG_ + 'pollCadenceSync_ ' + e); }
 }
 
 function tgRelayEnableBooking() { tgRelayEnable_(BOT_TYPE.BOOKING); }

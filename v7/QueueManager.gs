@@ -68,7 +68,7 @@ function processTelegramQueueLocked_(waitMs) {
     if (typeof LockService.getUserLock === 'function') lock = LockService.getUserLock();
   } catch (e) { lock = null; }
   if (lock && !lock.tryLock(waitMs)) {
-    Logger.log('⏳ processTelegramQueue: 別の処理が動いているので見送り（次の1分ごとで拾う）');
+    Logger.log('⏳ processTelegramQueue: 別の処理が動いているので見送り（次の見回りで拾う）');
     return false;
   }
   try {
@@ -322,6 +322,8 @@ function setupV7Triggers() {
     .everyMinutes(1)
     .create();
   Logger.log('⏰ pollTelegramUpdates: 1分間隔（Polling方式）');
+  // 毎分に作り直したことを記録する（PollCadence.gs。両方の Bot が受付なら、次の見回りで5分ごとに合わせ直す）
+  try { PropertiesService.getScriptProperties().setProperty('poll_cadence_min_v1', '1'); } catch (ignore) {}
 
   ScriptApp.newTrigger('processTelegramQueue')
     .timeBased()

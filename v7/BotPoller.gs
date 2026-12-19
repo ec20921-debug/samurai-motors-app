@@ -43,6 +43,12 @@ function pollTelegramUpdates() {
   } catch (err) {
     Logger.log('⚠️ tgRelayWatch_ error: ' + err);
   }
+  // 2026-12-19: 見回りの間隔を受付の状態に合わせる（どの Bot も受付なら5分ごと・1つでも戻ったら毎分。PollCadence.gs）
+  try {
+    if (typeof pollCadenceSync_ === 'function') pollCadenceSync_();
+  } catch (err) {
+    Logger.log('⚠️ pollCadenceSync_ error: ' + err);
+  }
 
   pollBotUpdates(BOT_TYPE.BOOKING);
   pollBotUpdates(BOT_TYPE.FIELD);
