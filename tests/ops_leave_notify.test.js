@@ -27,6 +27,7 @@ function makeCtx(o) {
     getConfig: () => ({ adminGroupId: o.group, attendanceTopicId: o.topic }),
     sendMessage: (bot, chat, text, opt) => { sent.push({ bot, chat, text, opt }); return { ok: o.sendOk }; },
     portalRoleOf_: () => o.role,
+    findStaffById: (id) => { if (o.masterError) throw new Error('x'); return (o.master || []).find((m) => m.staffId === id) || null; },
     UrlFetchApp: { fetch: (url, opt) => { fetches.push({ url, opt });
       const data = /leave_requests/.test(url) ? o.rows : o.staff;
       return { getResponseCode: () => (data === null ? 401 : 200), getContentText: () => JSON.stringify(data) }; } }
@@ -90,4 +91,12 @@ test('48時間より古い申請・取り消した申請は送らない', () => 
 test('名前が読めない時はスタッフIDで送る・グループ未設定なら送らない', () => {
   let c = makeCtx({ staff: null }); assert.equal(call(c).result, 'sent'); assert.ok(c.sent[0].text.includes('👤 STAFF-901\n'));
   c = makeCtx({ group: '' }); assert.equal(call(c).ok, false); assert.equal(c.sent.length, 0);
+});
+test('名前: 本人の通行証で名鑑が読めなくても、スタッフマスターの名前が出る', () => {
+  const c = makeCtx({ staff: [], master: [{ staffId: 'STAFF-901', nameJp: 'テスト花子', nameEn: 'Hanako' }] }); call(c);
+  assert.ok(c.sent[0].text.includes('👤 テスト花子（STAFF-901）'));
+});
+test('名前: マスターに無い・読めない時は名鑑、どちらも無ければ番号だけで必ず送る', () => {
+  const a = makeCtx({ masterError: true }); call(a); assert.ok(a.sent[0].text.includes('👤 テスト太郎（STAFF-901）'));
+  const b = makeCtx({ staff: [], masterError: true }); assert.equal(call(b).result, 'sent'); assert.ok(b.sent[0].text.includes('👤 STAFF-901\n'));
 });

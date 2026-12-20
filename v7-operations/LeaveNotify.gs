@@ -96,6 +96,22 @@ function leaveSbGet_(path, token, apikey) {
   } catch (e) { return null; }
 }
 
+/**
+ * 申請した人の名前。名鑑の staff 表は管理者しか読めず、本人の通行証では空になる（2026-12-20 に名前が出なかった原因）
+ * → 先にスタッフマスターから引く。無い時だけ名鑑を読む。どちらも無ければ ''（番号だけで知らせる）
+ */
+function leaveStaffName_(staffId, token, apikey) {
+  const id = String(staffId || '');
+  try {
+    const s = findStaffById(id);
+    const n = s ? String(s.nameJp || s.nameEn || '').trim() : '';
+    if (n) return n.substring(0, 60);
+  } catch (e) { Logger.log('⚠️ 休暇の知らせ: スタッフマスターを読めませんでした'); }   // 名前が引けなくても知らせは出す
+  const st = leaveSbGet_('/rest/v1/staff?id=eq.' + encodeURIComponent(id) + '&select=profile', token, apikey);
+  const p = st && st[0] && st[0].profile;
+  return p ? String(p.nickname || p.nameEn || '').trim().substring(0, 60) : '';
+}
+
 /** 窓口: action=leave_notify（body: token, apikey, id） */
 function leaveNotify_(body) {
   try {
@@ -111,9 +127,7 @@ function leaveNotify_(body) {
     const age = Date.now() - Date.parse(row.created_at);
     if (isNaN(age) || age > LEAVE_NOTIFY_MAX_AGE_H_ * 3600000 || age < -600000) return { ok: true, result: 'old' };
     if (row.status === 'cancelled') return { ok: true, result: 'cancelled' };
-    let name = '';
-    const st = leaveSbGet_('/rest/v1/staff?id=eq.' + encodeURIComponent(String(row.staff_id)) + '&select=profile', token, apikey);
-    if (st && st[0] && st[0].profile) name = String(st[0].profile.nickname || st[0].profile.nameEn || '').substring(0, 60);
+    const name = leaveStaffName_(row.staff_id, token, apikey);
     const result = leaveNotifySend_(row, name);
     return { ok: result === 'sent' || result === 'already', result: result };
   } catch (err) {
