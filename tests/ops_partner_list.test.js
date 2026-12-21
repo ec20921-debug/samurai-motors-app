@@ -9,6 +9,9 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const SRC = path.join(__dirname, '..', 'v7-operations', 'PartnerList.gs');
+// 相手の種類（車屋・飲食店など）の見分けは、営業ボードの本物の関数を使う
+const BOARD = fs.readFileSync(path.join(__dirname, '..', 'v7-operations', 'ScoutBoardShopLinks.gs'), 'utf8').replace(/\r\n/g, '\n');
+const CATEGORY_SRC = [/^const BOARD_CATEGORY_COL = .*$/m, /^const BOARD_CATEGORY_OPTIONS = .*$/m, /^function scoutLinksCategory_[\s\S]*?^}/m].map((re) => BOARD.match(re)[0]).join('\n');
 const plain = (o) => JSON.parse(JSON.stringify(o));
 const shop = (id, o) => Object.assign({ shop_id: id, '店名': 'Shop ' + id, '業種': '中古車販売', 'ステータス': '営業中', '最新反応': 'A', '最終訪問日': '2026-10-01',
   '訪問回数': 1, '緯度': 11.58, '経度': 104.9, '電話': '', 'メモ': '', '提携種別': '' }, o || {});
@@ -35,6 +38,7 @@ function make(opts) {
     sendMessage: (bot, chat, text, o) => { sent.push({ chat, text, thread: o.message_thread_id }); return opts.send(o); }
   };
   vm.createContext(ctx);
+  vm.runInContext(CATEGORY_SRC, ctx);
   vm.runInContext(fs.readFileSync(SRC, 'utf8'), ctx, { filename: 'PartnerList.gs' });
   return { ctx, props, sent };
 }
@@ -105,6 +109,19 @@ test('候補: 30日以上・提携中でない・断りでない・見送りで�
     links: [{ shop_id: 'P', '状態': '連携済' }]
   });
   assert.deepEqual(plain(ctx.portalPartners_({})).shops.filter((s) => s.follow).map((s) => s.id), ['ok']);
+});
+
+test('営業フォロー案は車屋だけ: 飲食店・商業施設・レジデンスは出さず、次の一手も付けない（2026-12-21 Daisuke）', () => {
+  const shops = [shop('CAR'), shop('REST', { '業種': 'その他', '提携種別': '飲食店' }), shop('CONDO', { '業種': 'レジデンス' }), shop('GOLF', { '業種': 'ゴルフ場' }),
+    shop('SET', { '営業ボードの分類': '商業施設' }), shop('ETC', { '業種': 'その他' })];
+  const links = [{ shop_id: 'REST', '状態': '待機中' }];
+  const r = plain(make({ shops, links }).ctx.portalPartners_({}));
+  assert.deepEqual(r.shops.filter((s) => s.follow).map((s) => s.id), ['CAR', 'ETC']);
+  assert.deepEqual(r.shops.filter((s) => !s.advice).map((s) => s.id), ['REST', 'CONDO', 'GOLF', 'SET']);
+  assert.ok(!/lowPri/.test(JSON.stringify(r)));
+  const m = make({ shops, links }); m.ctx.maybeSendFollowUp_();
+  assert.match(m.sent[0].text, /今週の営業フォロー案（2軒）[\s\S]*予約が入っていない時や、ほかに営業に行く所がない時は[\s\S]*候補は全部で 2軒/);
+  assert.ok(!/REST|CONDO|GOLF|Shop SET/.test(m.sent[0].text));
 });
 
 test('月曜9時台だけ・1回だけ送る。準備中は3軒まで・全部で8軒・近い店をまとめる・次の週はちがう店', () => {

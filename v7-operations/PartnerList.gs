@@ -12,7 +12,9 @@
  *   出さない: サンプル・個人提携・まだ訪問していない見込み。同じ店の二重登録（店名と電話が同じ）は1つにまとめる
  *
  * 【知らせ】毎週月曜 9:00〜9:29（プノンペン）に「提携先」トピックへ1通（無い・送れない時は日報のトピック）
- *   候補: 提携中でない・「断り」でない・「見送り」でない・最後の訪問から FOLLOWUP_MIN_DAYS_ 日以上
+ *   候補: 車屋だけ・提携中でない・「断り」でない・「見送り」でない・最後の訪問から FOLLOWUP_MIN_DAYS_ 日以上
+ *   車屋だけ＝2026-12-21 Daisuke「レストランや商業施設、レジデンスは優先順位を下げて、車屋さんとの提携を優先」。見分け方は営業ボードと同じ（scoutLinksCategory_）。
+ *     また出したくなったら、partnersIsFollow_ と partnersAdvice_ の lowPri の条件を外す
  *   選び方: ①提携の準備中（古い順）を最大3軒 ②先頭の1軒＝位置が分かる店のうち、話の記録がある店を先に、古い順 ③残りは②に近い店（まとめて回れるように）
  *   一度知らせた店は FOLLOWUP_REST_DAYS_ 日は出さない（訪問すれば最後の訪問日が変わるので、自然に外れる）
  *   文面だけ見る＝followUpPreview（送らない）／止める＝Script Property「FOLLOWUP_ON」を '0'
@@ -29,8 +31,8 @@ const FOLLOWUP_SENT_PROP_ = 'FOLLOWUP_SENT';       // { shop_id: 知らせた日
 // 社外用の紙に名前を出す前に、先方の承認が要る相手（Picasso 憲法 第3条・承認台帳に記録が無い）。承認が取れたら外す
 const PARTNERS_EXT_HOLD_ = ['SHOP-20260928-075455-d5ac9359'];
 
-// クメール語は Panha 校閲済み（2026-12-17）
-const FOLLOWUP_KM_ = { title: 'ហាងដែលត្រូវចុះជួបម្តងទៀតសប្តាហ៍នេះ', lead: 'សប្តាហ៍នេះ សូមចុះជួបហាងទាំងនេះម្តងទៀតនៅពេលទំនេរ។', days: 'ចុះជួបចុងក្រោយ {n} ថ្ងៃមុន', onboard: 'កំពុងរៀបចំជាដៃគូ', demo: 'បានសាកល្បងឥតគិតថ្លៃ' };
+// クメール語は Panha 校閲済み（2026-12-17・title と lead は 2026-12-21）
+const FOLLOWUP_KM_ = { title: 'ហាងដែលអាចចុះជួបតាមដានសប្តាហ៍នេះ', lead: 'ពេលគ្មានការកក់ ឬគ្មានកន្លែងផ្សេងត្រូវចុះជួបទេ សូមពិចារណាចុះជួបតាមដានហាងខាងក្រោមម្តងទៀត។', days: 'ចុះជួបចុងក្រោយ {n} ថ្ងៃមុន', onboard: 'កំពុងរៀបចំជាដៃគូ', demo: 'បានសាកល្បងឥតគិតថ្លៃ' };
 
 // 次の一手（2026-12-17 Daisuke「日本側からでも、こうした方がいいっていうのは分かるように」）
 // 記録の中身で決める。上から順に見て、最初に当てはまったもの。AI は使わない（いつも同じ答えになるように）
@@ -44,7 +46,7 @@ const PARTNERS_ADVICE_ = {
   other:    { ja: '前回の話の続きをする。試す車を1台と、日にちを決める', km: 'និយាយបន្តពីរឿងលើកមុន។ ជ្រើសរថយន្តសាកល្បងចំនួន 1 គ្រឿង និងកំណត់ថ្ងៃ។' }
 };
 function partnersAdvice_(s) {
-  if (s.state === 'partner' || s.closed || s.reaction === 'D') return '';
+  if (s.state === 'partner' || s.closed || s.lowPri || s.reaction === 'D') return '';
   if (s.state === 'onboarding') return 'setup';
   if (s.demos && s.demos.length) return 'demo';
   if (!s.memo) return 'nonote';
@@ -159,6 +161,7 @@ function partnersBuild_(shops, visits, notes, links, today, jobRows, groups) {
       next: v ? String(v.nextAction || '') : '', due: v ? String(v.nextDue || '') : '',
       lat: num(r['緯度']), lng: num(r['経度']), extHold: PARTNERS_EXT_HOLD_.indexOf(id) >= 0,
       demos: (jobs[id] || { demos: [] }).demos.slice(), paidJobs: (jobs[id] || { paid: [] }).paid.slice(), closed: status === '見送り',
+      lowPri: scoutLinksCategory_(kind === '飲食店' ? 'restaurant' : 'shop', r) !== '車屋',   // 今は営業に行かない相手（飲食店・商業施設・レジデンス）
       group: (groups || {})[id] || null
     };
     // 同じ店の二重登録は1つに（提携に近いほう → 新しく訪問したほう を残す）
@@ -200,7 +203,7 @@ function partnersMemo_(text) {
 
 /** もう一度訪問する候補か（提携の見込みがあって、時間がたっている） */
 function partnersIsFollow_(s) {
-  return s.state !== 'partner' && !s.closed && s.reaction !== 'D' && s.days !== null && s.days >= FOLLOWUP_MIN_DAYS_;
+  return s.state !== 'partner' && !s.closed && !s.lowPri && s.reaction !== 'D' && s.days !== null && s.days >= FOLLOWUP_MIN_DAYS_;
 }
 
 /** 2点の距離（m）。位置が無ければ Infinity */
@@ -268,7 +271,7 @@ function portalPartners_(body) {
     const cache = CacheService.getScriptCache(), key = 'ptl_partners_' + today;
     const hit = cache.get(key);
     if (hit) { try { return JSON.parse(hit); } catch (e) { /* 作り直す */ } }
-    const shops = partnersRead_(today).map(function (s) { const o = Object.assign({}, s); delete o.closed; return o; });
+    const shops = partnersRead_(today).map(function (s) { const o = Object.assign({}, s); delete o.closed; delete o.lowPri; return o; });
     const out = { ok: true, date: today, at: Utilities.formatDate(new Date(), OPS_TZ, 'M/d H:mm'), followDays: FOLLOWUP_MIN_DAYS_, shops: shops, advice: {} };
     Object.keys(PARTNERS_ADVICE_).forEach(function (k) { out.advice[k] = PARTNERS_ADVICE_[k].ja; });
     try { cache.put(key, JSON.stringify(out), PARTNERS_TTL_); } catch (e) { /* 大きすぎる時（100KB）はキャッシュしない */ }
@@ -284,8 +287,8 @@ function followUpEsc_(s) { return String(s).replace(/&/g, '&amp;').replace(/</g,
 
 /** 知らせの文（Telegram HTML） */
 function followUpText_(picks, total) {
-  const L = ['🧭 <b>今週の営業フォロー（' + picks.length + '軒）</b>', '<b>' + FOLLOWUP_KM_.title + '</b>', '',
-    '今週、空いた時間に、もう一度訪問してみてください。', FOLLOWUP_KM_.lead];
+  const L = ['🧭 <b>今週の営業フォロー案（' + picks.length + '軒）</b>', '<b>' + FOLLOWUP_KM_.title + '</b>', '',
+    '予約が入っていない時や、ほかに営業に行く所がない時は、下のお店へのフォローアップ（再訪問）を検討してください。', FOLLOWUP_KM_.lead];
   picks.forEach(function (s, i) {
     L.push('');
     L.push((i + 1) + '. <b>' + followUpEsc_(s.name.substring(0, 60)) + '</b>' + (s.state === 'onboarding' ? '　🟡 提携の準備中 / ' + FOLLOWUP_KM_.onboard : ''));
