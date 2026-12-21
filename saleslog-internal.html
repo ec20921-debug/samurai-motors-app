@@ -662,6 +662,18 @@ details.fold > .fin { padding:0 14px 14px; }
   color:var(--text); padding:12px 14px; margin-top:8px; font-family:inherit; cursor:pointer; }
 .sheet .pick b { font-size:16px; display:block; }
 .sheet .pick small { font-size:13px; color:var(--text-dim); }
+.place-row { display:flex; align-items:center; gap:10px; }
+.place-row .st { flex:1; font-size:15px; font-weight:700; }
+.place-row button { flex:none; width:auto; margin:0; padding:12px 16px; }
+.place-hint { font-size:13px; color:var(--text-dim); margin-top:6px; }
+.place-pick { position:fixed; inset:0; z-index:95; background:var(--card); display:flex; flex-direction:column; }
+.place-pick .how { padding:14px 16px; font-size:16px; font-weight:700; line-height:1.6; }
+.place-pick .mapwrap { position:relative; flex:1; min-height:0; }
+.place-pick .m { position:absolute; inset:0; }
+.place-pick .pin0 { position:absolute; left:50%; top:50%; transform:translate(-50%,-100%); font-size:44px; line-height:1; z-index:500; pointer-events:none; }
+.place-pick .toHere { position:absolute; right:12px; bottom:28px; z-index:500; width:auto; margin:0; padding:12px 16px; }
+.place-pick .btns { display:flex; gap:8px; padding:12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); }
+.place-pick .btns button { flex:1; margin:0; }
 .sheet .row2 { display:flex; gap:8px; margin-top:16px; }
 .sheet .row2 button { flex:1; margin-top:0; }
 .ghost { border:1px solid var(--border); background:var(--card2); color:var(--text); border-radius:16px; padding:15px; font-weight:700;
@@ -846,6 +858,7 @@ body { padding-bottom:calc(84px + env(safe-area-inset-bottom, 0px)); }
       <div class="hero-acts">
         <a class="act" id="actMap" href="#" target="_blank" rel="noopener"><span class="ic">🧭</span><span id="actMapL"></span></a>
       </div>
+      <button class="link-btn" id="btnPlaceFix" type="button"></button>
     </div>
 
     <!-- 2026-11-08 お店の顔: 外観の写真と Facebook（日本側が「どんなお店か」をつかめるように・v7-operations/ShopProfile.gs） -->
@@ -1258,6 +1271,19 @@ var STR = {
   newShopName: 'ឈ្មោះហាង (តាមដែលសរសេរនៅមុខហាង) / 店名（看板のとおり）',
   newShopReact:'ប្រតិកម្ម (មិនចាំបាច់) / 反応（なくてもOK）',
   close:       'បិទ / 閉じる',
+  // ↓ 2026-12-21 お店の場所を地図で選ぶ（あとから入れる時）。km は Panha 校閲
+  placeHead:   'ទីតាំងហាង / お店の場所',
+  placeHere:   'ទីតាំងដែលខ្ញុំនៅឥឡូវនេះ / 今いる場所',
+  placePicked: 'ទីតាំងដែលបានជ្រើសលើផែនទី / 地図で選んだ場所',
+  placePick:   'ជ្រើសលើផែនទី / 地図で選ぶ',
+  placeHint:   'បើបញ្ចូលពេលក្រោយ សូមជ្រើសទីតាំងហាងលើផែនទី / あとで入れる時は、地図でお店の場所を選んでください',
+  placeHow:    'រំកិលផែនទី ហើយដាក់ 📍 កណ្ដាលត្រង់ហាង / 地図を動かして、真ん中の📍をお店に合わせてください',
+  placeUse:    'ប្រើទីតាំងនេះ / この場所にする',
+  placeToHere: 'ទៅកន្លែងដែលខ្ញុំនៅឥឡូវ / 今いる場所へ',
+  placeFix:    'កែទីតាំងហាង / お店の場所を直す',
+  placeSaved:  'បានកែទីតាំងហាងហើយ / お店の場所を直しました',
+  placeNoMap:  'បើកផែនទីមិនបាន សូមបើកម្តងទៀតនៅកន្លែងមានអ៊ីនធឺណិត / 地図を出せません。電波のある所でもう一度開いてください',
+  placeNotYet: 'មិនទាន់អាចកែទីតាំងបានទេ (កម្មវិធីកំពុងរៀបចំ) / 場所はまだ直せません（アプリの準備中）',
   // ↓ 2026-10-20 ホーム画面アプリ（専用リンク）。km は Panha 校閲済み（provisional・Run Kosal 確認: អេក្រង់ដើម（ホーム画面）/ តំណភ្ជាប់ / □↑ の表示 / iPhone が英語表示か）
   needLink:    '🔗 សូមបើកតាមតំណភ្ជាប់ផ្ទាល់ខ្លួនរបស់អ្នក (សុំពីលោក Daisuke) / 🔗 自分専用のリンクから開いてください（Daisuke にもらってください）',
   keyBad:      '⚠️ តំណភ្ជាប់នេះប្រើមិនបានទេ។ សូមសុំតំណភ្ជាប់ថ្មី។ / ⚠️ このリンクは使えません。新しいリンクをもらってください',
@@ -2497,6 +2523,7 @@ function dueAfter(days) {
   var t = ppTodayStr().split('-').map(Number);
   return new Date(Date.UTC(t[0], t[1] - 1, t[2] + days)).toISOString().substring(0, 10);
 }
+var pickedPlace = {};   // 地図で選んだ場所（店ごと・開いている間だけ）。あとから入れる時に、今いる場所を店の場所として送らないため
 function freshGps() { return (hereGps && Date.now() - hereGpsAt < 10 * 60000) ? hereGps : (currentGps || null); }
 var shopsRefreshTimer = null;
 // 書いたあとの読み直しは GAS から（写しはまだ古いことがある。GAS が作った一覧はそのまま写しにも送られる）
@@ -2542,7 +2569,7 @@ function todayDo(fields) {
   var shopId = currentShop.shopId, tv, payload = null;
   if (!todayVisit) {
     tv = todayVisit = Object.assign({ clientId: newClientId(), time: nowHM(), reaction: '', nextAction: '', nextDue: '' }, fields);
-    payload = Object.assign({ action: 'saleslog_create', shopId: shopId, gps: freshGps(), clientId: tv.clientId }, fields);
+    payload = Object.assign({ action: 'saleslog_create', shopId: shopId, gps: pickedPlace[shopId] || freshGps(), clientId: tv.clientId }, fields);
     if (currentShop.status === '未訪問') currentShop.status = '営業中'; // 初めての訪問で営業中（サーバーも同じ動き）
   } else {
     tv = todayVisit;
@@ -3321,6 +3348,7 @@ document.getElementById('photoHint').textContent = STR.photoHint;
 document.getElementById('fbOpen').textContent = STR.fbOpen + ' ↗';
 document.getElementById('btnFbChange').textContent = STR.fbChange;
 document.getElementById('btnFbSave').textContent = STR.saveShort;
+document.getElementById('btnPlaceFix').textContent = '📍 ' + STR.placeFix;
 document.getElementById('fbInput').placeholder = STR.fbPh;
 document.getElementById('infoHead').textContent = STR.infoHead;
 document.getElementById('formNotesHint').textContent = STR.notesHint;
@@ -3497,11 +3525,56 @@ function openSheet(html) {
 function closeSheet() { document.getElementById('sheet').className = 'sheet hidden'; document.getElementById('sheetIn').innerHTML = ''; }
 document.getElementById('sheet').addEventListener('click', function(e) { if (e.target === this) closeSheet(); });
 
+// ── お店の場所を地図で選ぶ（2026-12-21 Daisuke「後から入れる場合に場所を指定できるように」）──
+//   地図を動かして、真ん中のピンをお店に合わせる。cb({lat,lng}) は「この場所にする」を押した時だけ呼ぶ
+function openPlacePicker(start, cb) {
+  if (typeof L === 'undefined') { toast('⚠️ ' + STR.placeNoMap, 'err'); return; }
+  var el = document.createElement('div');
+  el.className = 'place-pick'; el.id = 'placePick';
+  el.innerHTML = '<div class="how">' + esc(pickLang(STR.placeHow)) + '</div>' +
+    '<div class="mapwrap"><div class="m"></div><div class="pin0">📍</div><button type="button" class="ghost toHere">' + esc(pickLang(STR.placeToHere)) + '</button></div>' +
+    '<div class="btns"><button type="button" class="ghost no">' + esc(pickLang(STR.close)) + '</button><button type="button" class="primary ok">' + esc(pickLang(STR.placeUse)) + '</button></div>';
+  document.body.appendChild(el);
+  var c = start || hereGps;
+  var pm = L.map(el.querySelector('.m'), { minZoom: 6, maxZoom: 19 }).setView(c ? [c.lat, c.lng] : PP_CENTER, c ? 17 : 13);
+  L.tileLayer(TILE_URL, { attribution: TILE_ATTR, maxZoom: 19 }).addTo(pm);
+  var close = function() { pm.remove(); el.remove(); };
+  el.querySelector('.no').addEventListener('click', close);
+  el.querySelector('.toHere').addEventListener('click', function() { hereThen(function() { if (el.isConnected) pm.setView([hereGps.lat, hereGps.lng], 17); }); });
+  el.querySelector('.ok').addEventListener('click', function() {
+    var p = pm.getCenter().wrap();
+    close(); cb({ lat: Number(p.lat.toFixed(6)), lng: Number(p.lng.toFixed(6)) });
+  });
+}
+// 登録済みのお店の場所を直す
+document.getElementById('btnPlaceFix').addEventListener('click', function() {
+  if (!currentShop) return;
+  var s = currentShop, shopId = s.shopId, btn = this;
+  var has = s.lat !== null && s.lat !== undefined && s.lng !== null && s.lng !== undefined;
+  openPlacePicker(has ? { lat: s.lat, lng: s.lng } : null, function(p) {
+    btn.disabled = true;
+    api({ action: 'saleslog_shop_place', shopId: shopId, gps: p })
+      .then(function(d) {
+        btn.disabled = false;
+        if (!d || !d.ok) { toast('⚠️ ' + (d && d.error === 'UNKNOWN_ACTION' ? STR.placeNotYet : ((d && d.error) || STR.netError)), 'err'); return; }
+        pickedPlace[shopId] = p;
+        for (var i = 0; i < shopsCache.length; i++) if (shopsCache[i].shopId === shopId) { shopsCache[i].lat = p.lat; shopsCache[i].lng = p.lng; }
+        if (currentShop && currentShop.shopId === shopId) { currentShop.lat = p.lat; currentShop.lng = p.lng; renderShopDetail(); }
+        refreshMapMarkers();
+        toast('📍 ' + STR.placeSaved, 'ok');
+        refreshShopsSoon();
+      })
+      .catch(function() { btn.disabled = false; toast('⚠️ ' + STR.netError, 'err'); });
+  });
+});
+
 // ── 新しいお店: 店名だけで保存できる（位置は自動・反応は押してもいい）。保存したらその店の画面へ ──
 function openNewShop() {
-  var react = '';
+  var react = '', place = null;   // place = 地図で選んだ場所（null なら今いる場所）
   openSheet('<h3>' + esc(STR.newShopTitle) + '</h3>' +
     '<div class="lbl">' + esc(STR.newShopName) + '</div><input type="text" id="nsName" maxlength="100" autocomplete="off" enterkeyhint="done" placeholder="ឧ. ABC Auto / 例: ABC Auto">' +
+    '<div class="lbl">📍 ' + esc(STR.placeHead) + '</div><div class="place-row"><span class="st" id="nsPlace">' + esc(STR.placeHere) + '</span>' +
+    '<button type="button" class="ghost" id="nsPlacePick">' + esc(STR.placePick) + '</button></div><div class="place-hint">' + esc(STR.placeHint) + '</div>' +
     '<div id="nsNear"></div>' +
     '<div class="lbl">' + esc(STR.newShopReact) + '</div><div class="big-react" id="nsReact">' +
     ['A', 'B', 'C', 'D'].map(function(r) { return '<button type="button" data-qr="' + r + '"><span class="L">' + r + '</span><span>' + esc(REACT_LABELS[r]) + '</span></button>'; }).join('') +
@@ -3510,20 +3583,28 @@ function openNewShop() {
   var near = function() {
     var q = (document.getElementById('nsName') || {}).value || '';
     q = q.trim().toLowerCase();
+    var at = place || hereGps;
     var hits = shopsCache.filter(function(x) {
       var nameHit = q.length >= 2 && x.shopName.toLowerCase().indexOf(q) >= 0;
-      var gpsHit = hereGps && x.lat !== null && x.lng !== null && distMeters(hereGps.lat, hereGps.lng, x.lat, x.lng) <= 150;
+      var gpsHit = at && x.lat !== null && x.lng !== null && distMeters(at.lat, at.lng, x.lat, x.lng) <= 150;
       return nameHit || gpsHit;
     }).slice(0, 4);
     var box = document.getElementById('nsNear'); if (!box) return;
     box.innerHTML = hits.length ? '<div class="lbl">' + esc(STR.suggestHead) + '</div>' + hits.map(function(x) {
-      var dd = (hereGps && x.lat !== null && x.lng !== null) ? fmtDist(distMeters(hereGps.lat, hereGps.lng, x.lat, x.lng)) : '';
+      var dd = (at && x.lat !== null && x.lng !== null) ? fmtDist(distMeters(at.lat, at.lng, x.lat, x.lng)) : '';
       return '<button type="button" class="pick" data-ns="' + esc(x.shopId) + '"><b>🏪 ' + esc(x.shopName) + '</b><small>' + esc(dd) + '</small></button>';
     }).join('') : '';
   };
   near();
   if (!hereGps || Date.now() - hereGpsAt > 120000) locateHere(function(ok) { if (ok) near(); });
   document.getElementById('nsName').addEventListener('input', near);
+  document.getElementById('nsPlacePick').addEventListener('click', function() {
+    openPlacePicker(place, function(p) {
+      place = p;
+      var st = document.getElementById('nsPlace'); if (st) st.textContent = '✓ ' + pickLang(STR.placePicked);
+      near();
+    });
+  });
   // キーボードの「完了」でそのまま保存（保存ボタンがキーボードに隠れても進める）
   document.getElementById('nsName').addEventListener('keydown', function(e) {
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); document.getElementById('nsSave').click(); }
@@ -3543,7 +3624,7 @@ function openNewShop() {
     if (!name) { toast(STR.needShop, 'err'); document.getElementById('nsName').focus(); return; }
     var btn = this; btn.disabled = true;
     var tv = { clientId: newClientId(), time: nowHM(), reaction: react, nextAction: '', nextDue: '' };
-    sendOrQueue({ action: 'saleslog_create', shopName: name, reaction: react, gps: freshGps(), clientId: tv.clientId })
+    sendOrQueue({ action: 'saleslog_create', shopName: name, reaction: react, gps: place || freshGps(), clientId: tv.clientId })
       .then(function(d) {
         btn.disabled = false;
         if (!d.ok) { toast('⚠️ ' + (d.error || STR.netError), 'err'); return; }
@@ -3552,6 +3633,7 @@ function openNewShop() {
         toast(STR.saved, 'ok');
         tv.visitId = d.visitId;
         if (d.shopId) persistToday(d.shopId, tv);
+        if (d.shopId && place) pickedPlace[d.shopId] = place;
         loadShops().then(function() { if (d.shopId) openShop(d.shopId); });
       })
       .catch(function() { btn.disabled = false; toast('⚠️ ' + STR.netError, 'err'); });

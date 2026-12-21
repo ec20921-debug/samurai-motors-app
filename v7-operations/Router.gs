@@ -290,6 +290,13 @@ function doPost(e) {
         }), shopId));
       }
 
+      case 'saleslog_shop_place': {
+        const chatId = String(body.chatId || '');
+        const shopId = String(body.shopId || '');
+        if (!chatId || !shopId) return jsonOut({ ok: false, error: 'MISSING_PARAMS' });
+        return jsonOut(scoutSbAfterWrite_(salesLogShopPlace(chatId, shopId, body.gps || null), shopId));
+      }
+
       case 'saleslog_create': {
         const chatId = String(body.chatId || '');
         if (!chatId) return jsonOut({ ok: false, error: 'MISSING_CHAT_ID' });
