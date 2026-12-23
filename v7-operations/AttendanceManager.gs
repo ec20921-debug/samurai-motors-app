@@ -87,12 +87,16 @@ function doPunchLocked_(type, chatId, gps, opts) {
   }
 
   // 2026-10-08: 現場アプリ v2 は圏外でも端末に保存して後から送る → 「押した時刻」(opts.at) で記録する。
-  //   受け付けるのは受信時刻の 72 時間前〜2 分後まで（それ以外・不正値は受信時刻。圏外が長い日もあるため 72h）
+  //   受け付けるのは受信時刻の 72 時間前〜2 分後まで（未来・不正値は受信時刻。72 時間より前は holdOldPunch_。圏外が長い日もあるため 72h）
   const received = new Date();
   let now = received;
   let late = false;
   if (opts.at) {
     const a = new Date(opts.at);
+    // 2026-12-23: 72 時間より前の打刻を受信時刻で記録すると、昔の退勤が「今日の退勤」になる → 記録せず管理グループへ回す
+    if (!isNaN(a.getTime()) && a.getTime() < received.getTime() - 72 * 3600000) {
+      return holdOldPunch_(type, staff, a, opts.clientId);
+    }
     if (!isNaN(a.getTime()) && a.getTime() <= received.getTime() + 2 * 60000 &&
         a.getTime() >= received.getTime() - 72 * 3600000) {
       now = a;
@@ -180,6 +184,26 @@ function doPunchLocked_(type, chatId, gps, opts) {
   notifyAdminSimple_('🔴 ' + timeStr + ' ' + staff.nameJp + ' 退勤' + (late ? '（圏外から後送）' : ''), gps);
 
   return { ok: true, type: 'out', time: timeStr, workMinutes: workMinutes };
+}
+
+/**
+ * 72 時間より前の打刻: 勤怠記録には書かず、管理グループ（勤怠のトピック）に「いつの打刻か」を知らせる
+ *   知らせが届いた時だけ ok を返す（スマホの赤い帯が消える）。届かなければ ok:false＝スマホに残り、あとで送り直される
+ */
+function holdOldPunch_(type, staff, at, clientId) {
+  const cache = CacheService.getScriptCache(), ck = 'old_punch_' + String(clientId || '');
+  if (clientId && cache.get(ck)) return { ok: true, status: 'duplicate', type: type, held: true };
+  const cfg = getConfig();
+  const options = {};
+  if (cfg.attendanceTopicId) options.message_thread_id = parseInt(cfg.attendanceTopicId, 10);
+  const res = cfg.adminGroupId ? sendMessage(BOT_TYPE.INTERNAL, cfg.adminGroupId,
+    '⚠️ 3日より前の打刻が、今スマホから届きました\n' +
+    '👤 ' + staff.nameJp + '\n' +
+    '🕘 ' + Utilities.formatDate(at, OPS_TZ, 'yyyy-MM-dd HH:mm') + ' の' + (type === 'in' ? '出勤' : '退勤') + '\n' +
+    '勤怠記録には入れていません。必要なら、本人に確かめてシート「勤怠記録」を直してください。', options) : null;
+  if (!res || !res.ok) return { ok: false, error: 'OLD_PUNCH_NOTIFY_FAILED', message: '管理グループへの知らせに失敗しました' };
+  if (clientId) cache.put(ck, '1', 21600);
+  return { ok: true, status: 'held', type: type, held: true };
 }
 
 /**
