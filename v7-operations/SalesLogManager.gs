@@ -331,6 +331,22 @@ function salesLogShopUpdate(chatId, shopId, p) {
   return { ok: true, shopId: String(shopId) };
 }
 
+/**
+ * お店の場所（緯度・経度）だけを直す。SCOUT の地図で選んだ場所（2026-12-21）
+ */
+function salesLogShopPlace(chatId, shopId, gpsRaw) {
+  const staff = findStaffByChatId(chatId);
+  if (!staff) return { ok: false, error: 'STAFF_NOT_FOUND' };
+  const gps = normalizeSalesLogGps_(gpsRaw);
+  if (!gps || Math.abs(gps.lat) > 90 || Math.abs(gps.lng) > 180) return { ok: false, error: 'INVALID_GPS' };
+
+  const sheet = getShopSheet_();
+  const found = findSheetRow_(sheet, 'shop_id', shopId);
+  if (!found) return { ok: false, error: 'SHOP_NOT_FOUND' };
+  updateSheetRow_(sheet, found.row, { '緯度': gps.lat, '経度': gps.lng, '緯度経度結合': gps.lat + ',' + gps.lng });
+  return { ok: true, shopId: String(shopId) };
+}
+
 // ====== v1 → v2 自動移行 ======
 
 /**
