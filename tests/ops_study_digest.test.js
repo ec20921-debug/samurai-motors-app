@@ -44,7 +44,7 @@ function makeCtx(opts) {
   opts = opts || {};
   const rows = [HEAD].concat(opts.recs || []);
   const sheets = {
-    '人': new Sheet([['番号', 'スタッフID', '名前', '有効', '教える人', 'メモ', 'DOJO'], ['1', 'STAFF-901', 'はる', 'TRUE', 'TRUE', '', opts.dojo ? 'TRUE' : ''], ['2', 'STAFF-006', 'あおい', true, '', ''], ['3', 'STAFF-008', 'そら', 'TRUE', '', '']]),
+    '人': new Sheet([['番号', 'スタッフID', '名前', '有効', '教える人', 'メモ', 'DOJO', '休暇中'], ['1', 'STAFF-901', 'はる', 'TRUE', 'TRUE', '', opts.dojo ? 'TRUE' : ''], ['2', 'STAFF-006', 'あおい', true, '', '', '', (opts.leave || []).includes('STAFF-006') ? 'TRUE' : ''], ['3', 'STAFF-008', 'そら', 'TRUE', '', '', '', (opts.leave || []).includes('STAFF-008')]]),
     '記録': new Sheet(rows), '問題': new Sheet([['ID', '単元', '問題（日本語）', '問題（クメール語）', '正しい答え（日本語）', '正しい答え（クメール語）', '版', 'アプリ']].concat(opts.qRows || []))
   };
   const nh = Object.assign({}, opts.nihongo || {});
@@ -57,7 +57,7 @@ function makeCtx(opts) {
     Date: FakeDate, console, BOT_TYPE: { INTERNAL: 'internal' },
     Logger: { log: (s) => logs.push(String(s)) }, Utilities: { formatDate: fmt },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; } }) },
-    CacheService: { getScriptCache: () => ({ get: () => null, put: () => {} }) },
+    CacheService: { getScriptCache: () => ({ get: (k) => (opts.cache && opts.cache[k]) || null, put: () => {} }) },
     LanguageApp: { translate: (t) => t },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
     SpreadsheetApp: { openById: (id) => {
@@ -387,4 +387,36 @@ test('まとめの中のふりかえりにも、DOJO がメインの人は DOJO 
   const n = Object.assign(sample(), { dojo: true, props: props() });
   h = makeCtx(n).ctx.studyDigestSend_(new Date('2026-12-09T09:05:00+09:00'), true);
   assert.ok(h.includes('・はる：🥋 DOJO やっていません（ほかの記録もなし）') && h.includes('・そら：記録なし'), h);
+});
+
+test('休暇中の人：「休暇中」とだけ出す・「記録なし」も ⚠️ も出さない／ほかの人は今までどおり', () => {
+  const { ctx } = makeCtx(Object.assign(sample(), { leave: ['STAFF-008'] }));
+  const html = ctx.studyDigestSend_(new Date('2026-12-09T09:05:00+09:00'), true);
+  if (process.env.SAMPLE) console.log(html);
+  const s = html.split('👤')[3];
+  assert.ok(s.includes('そら') && s.includes('目標 N4') && s.includes('🌴 休暇中'));
+  assert.ok(!s.includes('記録なし') && !s.includes('NYUMON') && !s.includes('そら：'), s);
+  assert.ok(html.includes('はる：この14日、記録がありません') && !html.split('👤')[1].includes('休暇中'), 'ほかの人の ⚠️ はそのまま');
+});
+
+test('休暇中でも、やった日はふつうに出す（休暇中の印は付ける）・⚠️ は付けない', () => {
+  const { ctx } = makeCtx(Object.assign(sample(), { leave: ['STAFF-006'] }));
+  const a = ctx.studyDigestSend_(new Date('2026-12-09T09:05:00+09:00'), true).split('👤')[2];
+  assert.ok(a.includes('🌴 休暇中') && a.includes('アプリ 12分') && a.includes('NYUMON：3分'));
+});
+
+test('休暇中：3日ごとのふりかえりでも「休暇中」・日報のトピックへ送る別の1通でも同じ', () => {
+  const a = makeCtx(Object.assign(sampleWrong(), { leave: ['STAFF-008'], props: { STUDY_TOPIC_ID: '55', TRAINING_FEEDBACK_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-06' } }));
+  a.ctx.maybeSendStudyDigest_();
+  assert.ok(a.sent[0].text.includes('・そら：🌴 休暇中') && !a.sent[0].text.includes('・そら：記録なし'));
+  const d = makeCtx(Object.assign(sampleWrong(), { leave: ['STAFF-008'], props: { TRAINING_FEEDBACK_ON: '1', TRAINING_FB_LAST_REVIEW: '2026-12-06' } }));
+  d.ctx.maybeSendTrainingFeedback_();
+  assert.ok(d.sent.some((s) => s.chatId === '-100999' && s.text.includes('<b>そら</b>：🌴 休暇中')));
+});
+
+test('名簿のキャッシュ：古い版（休暇中が入っていない形）が残っていても、それを使わない', () => {
+  const old = JSON.stringify({ 3: { staffId: 'STAFF-008', name: 'そら', active: true, teach: false, dojo: false } });
+  const { ctx } = makeCtx(Object.assign(sample(), { leave: ['STAFF-008'], cache: { trn_people: old } }));
+  const html = ctx.studyDigestSend_(new Date('2026-12-09T09:05:00+09:00'), true);
+  assert.ok(html.includes('はる') && html.split('👤')[3].includes('🌴 休暇中'));
 });

@@ -37,6 +37,7 @@ const TRAINING_MAX_BATCH_ = 200;
 const TRAINING_MAX_PER_DAY_ = 3000;
 const TRAINING_DUP_TTL_ = 6 * 3600;   // CacheService の上限（6時間）。前ふるいだけに使う
 const TRAINING_PEOPLE_TTL_ = 300;
+const TRAINING_PEOPLE_CACHE_ = 'trn_people_v2';   // v2＝休暇中（leave）を足した形（2026-12-26）
 
 function trainingSs_() {
   const id = PropertiesService.getScriptProperties().getProperty(TRAINING_LOG_SS_PROP_) || TRAINING_LOG_SS_ID_;
@@ -75,27 +76,32 @@ function trainingKeyOk_(no, key) {
   return diff === 0;
 }
 
-/** 「人」タブ → { 番号: { staffId, name, active } }（5分キャッシュ） */
+/**
+ * 「人」タブ → { 番号: { staffId, name, active, leave } }（5分キャッシュ）
+ * leave＝「休暇中」の列が TRUE（長い休みの人・2026-12-26）。アプリは使えるまま、学習のまとめで「記録なし」や ⚠️ を出さない
+ * キャッシュの名前は、返す中身を変えたら必ず変える（公開中の Web アプリは古い版で動き、同じキャッシュを使うため）
+ */
 function trainingPeople_() {
   const cache = CacheService.getScriptCache();
-  const hit = cache.get('trn_people');
+  const hit = cache.get(TRAINING_PEOPLE_CACHE_);
   if (hit) { try { return JSON.parse(hit); } catch (e) {} }
   const out = {};
   const sheet = trainingSs_().getSheetByName(TRAINING_PEOPLE_SHEET_);
   if (sheet) {
     const vals = sheet.getDataRange().getValues();
     const head = (vals[0] || []).map(function (h) { return String(h).trim(); });
-    const cNo = head.indexOf('番号'), cId = head.indexOf('スタッフID'), cName = head.indexOf('名前'), cOn = head.indexOf('有効'), cTeach = head.indexOf('教える人'), cDojo = head.indexOf('DOJO');
+    const cNo = head.indexOf('番号'), cId = head.indexOf('スタッフID'), cName = head.indexOf('名前'), cOn = head.indexOf('有効'), cTeach = head.indexOf('教える人'), cDojo = head.indexOf('DOJO'), cLeave = head.indexOf('休暇中');
     for (let r = 1; r < vals.length; r++) {
       const no = String(vals[r][cNo] == null ? '' : vals[r][cNo]).trim();
       if (!/^\d{1,3}$/.test(no)) continue;
       const on = cOn < 0 ? true : (vals[r][cOn] === true || String(vals[r][cOn]).trim().toUpperCase() === 'TRUE');
-      out[no] = { staffId: cId < 0 ? '' : String(vals[r][cId]).trim(), name: cName < 0 ? '' : String(vals[r][cName]).trim(), active: on,
+      out[no] = { leave: cLeave >= 0 && (vals[r][cLeave] === true || String(vals[r][cLeave]).trim().toUpperCase() === 'TRUE'),
+        staffId: cId < 0 ? '' : String(vals[r][cId]).trim(), name: cName < 0 ? '' : String(vals[r][cName]).trim(), active: on,
         teach: cTeach >= 0 && (vals[r][cTeach] === true || String(vals[r][cTeach]).trim().toUpperCase() === 'TRUE'),
         dojo: cDojo >= 0 && (vals[r][cDojo] === true || String(vals[r][cDojo]).trim().toUpperCase() === 'TRUE') };   // DOJO（技術編）を渡してよい人   // 教える人（まちがえた所の知らせを受ける・TrainingFeedback.gs）
     }
   }
-  try { cache.put('trn_people', JSON.stringify(out), TRAINING_PEOPLE_TTL_); } catch (e) {}
+  try { cache.put(TRAINING_PEOPLE_CACHE_, JSON.stringify(out), TRAINING_PEOPLE_TTL_); } catch (e) {}
   return out;
 }
 
