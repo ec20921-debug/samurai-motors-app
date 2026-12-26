@@ -13,6 +13,7 @@
  *   🥋 DOJO：やったか・分・問題の数。「人」タブの DOJO が TRUE の人（ロン君）は DOJO がメイン＝毎日かならず出し、NYUMON はやった日だけ出す
  *           （2026-12-17 Daisuke「ロン君は入門ではなくて DOJO をメインでやっている」。前は DOJO の分も NYUMON に足して出していた）
  *   ⚠️ 2日つづけて勉強の記録が無い人（日曜は数えない）
+ *   🌴 休暇中の人（「人」タブの「休暇中」が TRUE）は「休暇中」とだけ出す。⚠️ も付けない。やった日はふつうに出す（2026-12-26 Daisuke「ナビンは『休暇中』の表示に変えて」）
  *   ❌ まちがえた問題と正しい答え／🤔「わかりにくい」を押した問題（1人3問まで・ほかは「ほか○問」。2026-12-14〜。材料は夜の通知 StudyNightly.gs と同じ）
  *   🗓 NYUMON の3日ごとのふりかえり（その日に当たる朝だけ・短く。2026-12-14〜。前は 9時に別の1通だった）
  * 【1日1通】 2026-12-14 Daisuke「1日2回は多すぎる。9時の1回に」→ 夜23時の通知（StudyNightly.gs）は止めて、大事な所をここへ。
@@ -145,7 +146,7 @@ function studyDigestBuild_(now) {
   const rows = [], seen = {};
   Object.keys(people).filter(function (no) { return people[no].active; }).sort(function (a, b) { return Number(a) - Number(b); }).forEach(function (no) {
     seen[people[no].staffId] = true;
-    rows.push({ no: no, staffId: people[no].staffId, name: people[no].name || ('番号' + no), dojoMain: !!people[no].dojo });
+    rows.push({ no: no, staffId: people[no].staffId, name: people[no].name || ('番号' + no), dojoMain: !!people[no].dojo, leave: !!people[no].leave });
   });
   TRAINING_NIHONGO_SHEETS_.forEach(function (x) {
     if (seen[x.staffId]) return;
@@ -178,6 +179,8 @@ function studyDigestBuild_(now) {
     }
     p.gap = gap; p.never = !found;
     if (p.nihongo === 'error') { p.gap = 0; p.never = false; }   // 読めなかった人に、まちがった ⚠️ を出さない
+    if (p.leave) { p.gap = 0; p.never = false; }                 // 休暇中の人に ⚠️ を出さない
+    p.resting = !!p.leave && !did(day) && !p.nyumon && !p.dojo;   // 休暇中で、その日は何もしていない → 「休暇中」とだけ出す
     if (did(day)) anyone = true;
   });
   // まちがえた問題・わかりにくい（夜の通知と同じ材料。読めなくても、まとめ自体は送る）
@@ -251,7 +254,7 @@ function studyDigestReview_(now, recs, Q) {
   const wrongPeople = {}, unclear = {};
   Object.keys(people).filter(function (no) { return people[no].active; }).sort(function (a, b) { return Number(a) - Number(b); }).forEach(function (no) {
     const st = by[no], name = people[no].name || ('番号' + no);
-    if (!st) { out.people.push({ name: name, line: people[no].dojo ? '🥋 DOJO やっていません（ほかの記録もなし）' : '記録なし' }); return; }
+    if (!st) { out.people.push({ name: name, line: people[no].leave ? '🌴 休暇中' : people[no].dojo ? '🥋 DOJO やっていません（ほかの記録もなし）' : '記録なし' }); return; }
     const dj = dojoBy[no] || TRAINING_FB_NO_DOJO_, parts = trainingFbTimeParts_(st, dj, people[no].dojo, days.length);
     const ans = st.answered - dj.quiz;   // DOJO の問題は DOJO の所に出したので、ここは NYUMON の分だけ
     if (ans) parts.push('問題 ' + ans + '問（正解 ' + Math.round((st.correct - dj.quizOk) * 100 / ans) + '%）');
@@ -280,7 +283,8 @@ function studyDigestHtml_(b, cut) {
   if (b.daysLeft > 0) lines.push('🎯 日本語の試験（' + Number(STUDY_EXAM_DAY_.substring(5, 7)) + '/' + Number(STUDY_EXAM_DAY_.substring(8, 10)) + '）まで あと ' + b.daysLeft + '日');
   const warn = [];
   b.rows.forEach(function (p) {
-    lines.push('', '👤 <b>' + E(p.name) + '</b>' + (p.course ? '（目標 ' + E(p.course) + '）' : ''));
+    lines.push('', '👤 <b>' + E(p.name) + '</b>' + (p.course ? '（目標 ' + E(p.course) + '）' : '') + (p.leave ? '　🌴 休暇中' : ''));
+    if (p.resting) return;
     if (p.nihongo === 'error') lines.push('　🗾 日本語：記録のシートを読めませんでした');
     else if (p.nihongo) {
       const n = p.nihongo, parts = [];

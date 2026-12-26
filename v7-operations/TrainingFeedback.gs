@@ -231,7 +231,7 @@ function trainingFbReviewHtml_(days, people, by, Q, dojoBy) {
   const wrongPeople = {}, unclear = {}, notes = [];
   nos.forEach(function (no) {
     const st = by[no], name = E(people[no].name || ('番号' + no));
-    if (!st) { lines.push('', '👤 <b>' + name + '</b>：' + (people[no].dojo ? '🥋 DOJO やっていません（ほかの記録もなし）' : '記録なし')); return; }
+    if (!st) { lines.push('', '👤 <b>' + name + '</b>：' + (people[no].leave ? '🌴 休暇中' : people[no].dojo ? '🥋 DOJO やっていません（ほかの記録もなし）' : '記録なし')); return; }
     const dj = (dojoBy || {})[no] || TRAINING_FB_NO_DOJO_;
     const parts = trainingFbTimeParts_(st, dj, people[no].dojo, days.length);
     const ans = st.answered - dj.quiz, ok = st.correct - dj.quizOk;   // DOJO の問題は上に出したので、ここは NYUMON の分だけ
